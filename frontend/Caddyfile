@@ -1,0 +1,17 @@
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:backend:8080}
+	}
+	handle {
+		root * /srv
+		@index path / /index.html
+		header @index Cache-Control no-cache
+		file_server
+	}
+}

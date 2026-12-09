@@ -1,0 +1,131 @@
+# itatmisis-bot-extended
+
+Telegram-бот и Mini App для активностей ITAM. Студент находит мероприятие или курс, открывает карточку с датой, местом и описанием, записывается и подтверждает посещение по коду организатора. Запись и чекин видны в карточке и в разделе «Мои записи». С главного экрана доступны менторская программа и другие инициативы ITAM.
+
+## Структура
+
+| Папка | Содержимое |
+| --- | --- |
+| `frontend/` | React, TypeScript, Tailwind CSS, Vite и контейнер Caddy |
+| `backend/cmd/server/` | Точка входа Go API и Telegram-бота |
+| `backend/cmd/checkin/` | Команда организатора для выпуска кодов |
+| `backend/internal/` | Каталог, хранение прогресса, HTTP API, подписание кодов и интеграция с Telegram |
+| `backend/configs/` | Пример каталога для развёртывания |
+| `compose.yaml` | Запуск фронтенда и бэкенда в отдельных контейнерах |
+
+Go-бэкенд использует стандартную библиотеку. Размещение исполняемых команд и приватных пакетов следует [шаблону Go Project Layout](https://github.com/golang-standards/project-layout/blob/master/README.md).
+
+## Локальная разработка
+
+Нужны Go 1.24+ и Node.js 24 LTS или Node.js 22.12+ с npm.
+
+В первом терминале запустите Go API из корня проекта.
+
+```bash
+cd backend
+APP_MODE=demo go run ./cmd/server
+```
+
+Во втором терминале запустите Vite из корня проекта.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Откройте [http://localhost:5173](http://localhost:5173). Vite передаёт запросы `/api` Go-серверу на `127.0.0.1:8080`. Для другого адреса запустите Vite с переменной `API_PROXY_TARGET`.
+
+В деморежиме пробные активности и запись доступны в обычном браузере. Чтобы проверить полный цикл, запишитесь на «Хакатон ITAM», затем выпустите код в папке `backend`.
+
+```bash
+go run ./cmd/checkin -demo -id hack-night
+```
+
+Вставьте выданный код в карточку или в поле «Код или ссылка от организатора», которое открывается кнопкой «Сканировать QR» в браузере. Подтвердите посещение и обновите страницу. Подтверждение должно остаться в «Моих записях».
+
+```bash
+# В backend/
+go test ./...
+go vet ./...
+
+# Во frontend/
+npm run typecheck
+npm run build
+```
+
+## Docker
+
+### Демо
+
+Скопируйте настройки и запустите контейнеры из корня проекта.
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose ps
+```
+
+Откройте [http://localhost:8080](http://localhost:8080). Для демо-кода используйте `docker compose exec -T backend checkin -demo -id hack-night`. Остановить контейнеры можно командой `docker compose down`. Данные сохраняются в томе `app_data`.
+
+### Развёртывание в Telegram
+
+1. Создайте бота через [@BotFather](https://t.me/BotFather). Подготовьте публичный домен, направьте DNS на сервер и откройте входящие порты TCP 80 и 443.
+2. Выполните `cp backend/configs/activities.example.json backend/configs/activities.json`. Замените примеры своими активностями. Укажите даты в RFC 3339 с часовым поясом. Допустимые значения `kind` — `event` и `course`. Для `id` используйте до 30 строчных латинских букв, цифр или дефисов, начиная с буквы или цифры. Сохраняйте ID опубликованной активности при изменении её описания или даты. Для нового потока курса назначайте новый ID.
+3. Заполните `.env` по примеру ниже. Сгенерируйте ключ для кодов командой `openssl rand -hex 32`. Направьте `MENTORSHIP_URL` на страницу программы, если есть отдельная ссылка. По умолчанию кнопка ведёт на официальный сайт ITAM.
+
+```dotenv
+APP_MODE=telegram
+SITE_ADDRESS=app.example.org
+BIND_ADDRESS=0.0.0.0
+HTTP_PORT=80
+HTTPS_PORT=443
+TELEGRAM_BOT_TOKEN=замените_токеном_из_BotFather
+PUBLIC_WEBAPP_URL=https://app.example.org/
+CHECKIN_SECRET=замените_случайным_ключом
+MENTORSHIP_URL=https://itatmisis.ru/
+BOT_POLLING=true
+CATALOG_SOURCE=./backend/configs/activities.json
+```
+
+4. Запустите `docker compose up --build -d`. Caddy обслуживает фронтенд, выпускает TLS-сертификат и проксирует запросы `/api` к Go. Проверьте `https://app.example.org/api/health`.
+5. Назначьте тот же HTTPS-адрес как **Main Mini App** в настройках бота в BotFather. Это включает запуск через ссылки `?startapp=`. При желании задайте кнопку меню через `/setmenubutton`. В личном чате с ботом команды `/start` и `/app` отправляют кнопку «Открыть ITAM».
+6. Для проверки откройте приложение в мобильном Telegram, запишитесь, отсканируйте QR-код активности с открытым чекином, подтвердите посещение и проверьте статус в «Моих записях». Для первой проверки удобно создать активность, которая начинается в ближайшие 30 минут.
+
+Бот получает обновления через long polling. Используйте один экземпляр на токен. Если токен раньше работал с webhook, снимите webhook через метод Telegram Bot API `deleteWebhook` перед включением polling. Для запуска только API укажите `BOT_POLLING=false`. После обновления файла каталога выполните `docker compose up -d --force-recreate backend`. Файл прогресса рассчитан на один экземпляр Go-сервера. Для резервного копирования сохраните постоянный том `app_data`.
+
+## QR-коды для организатора
+
+Один QR-код может открыть карточку и заполнить поле для чекина. Регистрация и подтверждение посещения остаются отдельными действиями студента.
+
+```bash
+# Из корня проекта. Укажите ID и имя бота без @.
+link="$(docker compose exec -T backend checkin -id welcome-meetup -bot YOUR_BOT -ttl 15m)"
+printf '%s\n' "$link"
+```
+
+Установите `qrencode` командой `brew install qrencode` или `sudo apt install qrencode`. Создайте QR-код ссылки и покажите его на входе.
+
+```bash
+printf '%s' "$link" | qrencode -s 8 -o itam-checkin.png
+```
+
+В мобильном Telegram кнопка «Сканировать QR» открывает встроенный сканер. Системная камера также может открыть ссылку Telegram. Для ручного ввода передайте ту же ссылку или получите код, убрав флаг `-bot`. Когда код истечёт, выпустите новый. Для постоянного QR, который только открывает карточку, закодируйте `https://t.me/YOUR_BOT?startapp=event_welcome-meetup`.
+
+В режиме Telegram запись доступна до конца активности. Чекин открывается за 30 минут до начала и закрывается при окончании. Сервер сверяет подписанный код с ID активности, сроком действия и записью студента. Код общий для участников активности и действует до 30 минут после выпуска. Организатор показывает актуальный QR на месте.
+
+## HTTP API
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/health` | Проверка доступности |
+| `GET /api/config` | Режим приложения и ссылка программы |
+| `GET /api/activities` | Каталог с окнами регистрации и чекина. При авторизации включает прогресс пользователя |
+| `PUT /api/activities/{id}/registration` | Запись. Возвращает `registeredAt` |
+| `PUT /api/activities/{id}/checkin` | Чекин с JSON-телом `{"code":"ck_..."}`. Возвращает `registeredAt` и `checkedInAt` |
+
+Mini App передаёт `Authorization: tma <Telegram.WebApp.initData>`. Go проверяет подпись Telegram и принимает данные запуска в течение часа. После этого пользователь может заново открыть Mini App. Изменяющие запросы требуют авторизацию, повторная запись или отметка сохраняет исходные даты. Демо использует отдельный файл прогресса и отдельный заголовок `X-Demo-User`.
+
+При раздельном размещении настройте HTTPS-хост фронтенда так, чтобы он проксировал `/api` на Go-сервер по внутренней сети. Для контейнера фронтенда адрес задаётся переменной `API_UPSTREAM`.
+
+Документация по компонентам — [Telegram Mini Apps](https://core.telegram.org/bots/webapps), [Telegram Bot API](https://core.telegram.org/bots/api), [Tailwind CSS с Vite](https://tailwindcss.com/docs/installation/using-vite), [Caddy и HTTPS](https://caddyserver.com/docs/quick-starts/reverse-proxy).

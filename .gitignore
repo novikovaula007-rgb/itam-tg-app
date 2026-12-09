@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+/backend/bin/
+/backend/data/
+/backend/configs/activities.json
+/frontend/node_modules/
+/frontend/dist/
+.DS_Store
+/itam-checkin.png
