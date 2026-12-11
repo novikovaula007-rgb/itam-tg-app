@@ -1,20 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { request } from './api'
-import type { Config, Kind, Listing, Progress } from './api'
+import type { Config, Listing, Progress } from './api'
+import { CatalogSearch } from './CatalogSearch'
+import type { CatalogFilter } from './CatalogSearch'
 import { ActivityDetail, Cards, ExternalLink, itamURL, Services } from './components'
+import { Notifications } from './Notifications'
+import { Profile } from './Profile'
+import { openedProfile, PublicProfile } from './PublicProfile'
+import { recommendationFeed, Recommendations } from './Recommendations'
+import { SupportChat } from './SupportChat'
 import { authHeaders, launchTarget, readQR, scanQR } from './telegram'
 import type { QRTarget } from './telegram'
 
 const tabs = [
   { id: 'catalog', label: 'Каталог', icon: '▰' },
+  { id: 'recommendations', label: 'Лента', icon: '✦' },
+  { id: 'support', label: 'ИИ-чат', icon: '✧' },
   { id: 'mine', label: 'Мои записи', icon: '✓' },
-  { id: 'services', label: 'Сервисы', icon: '◇' },
+  { id: 'profile', label: 'Профиль', icon: '◉' },
 ] as const
 
 function currentPage() {
   const page = location.hash.slice(1)
-  return page === 'mine' || page === 'services' || page.startsWith('activity/') ? page : 'catalog'
+  if (page === 'notifications' || page === 'services' || tabs.some((tab) => tab.id === page) ||
+    page.startsWith('activity/') || recommendationFeed(page) || openedProfile(page)) return page
+  const target = 'person/' + (new URLSearchParams(location.search).get('itam_person') || '')
+  if (openedProfile(target)) return target
+  const activity = launchTarget()
+  return activity ? 'activity/' + activity.id : 'support'
 }
 
 export default function App() {
@@ -23,9 +37,10 @@ export default function App() {
   const [config, setConfig] = useState<Config | null>(null)
   const [items, setItems] = useState<Listing[] | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [unread, setUnread] = useState(0)
   const [retry, setRetry] = useState(0)
   const [query, setQuery] = useState('')
-  const [kind, setKind] = useState<Kind | 'all'>('all')
+  const [kind, setKind] = useState<CatalogFilter>('all')
   const [manualOpen, setManualOpen] = useState(false)
   const [manual, setManual] = useState('')
   const [qrError, setQRError] = useState('')
@@ -33,8 +48,6 @@ export default function App() {
   const main = useRef<HTMLElement>(null)
 
   useEffect(() => {
-    const start = launchTarget()
-    if (start && !location.hash) location.replace('#activity/' + start.id)
     const updatePage = () => {
       setPage(currentPage())
       setManualOpen(false)
@@ -57,6 +70,31 @@ export default function App() {
   }, [config, retry])
 
   const headers = useMemo(() => config ? authHeaders(config.demo) : null, [config])
+  const viewingNotifications = page === 'notifications'
+  useEffect(() => {
+    if (viewingNotifications || !headers || (!headers.has('Authorization') && !headers.has('X-Demo-User'))) return
+    const requestHeaders = headers
+    const controller = new AbortController()
+    let lastRequest = 0
+    async function refreshUnread() {
+      const currentRequest = ++lastRequest
+      try {
+        const result = await request<{ unread: number }>('/notifications?summary=1', { headers: requestHeaders, signal: controller.signal })
+        if (!controller.signal.aborted && lastRequest === currentRequest) setUnread(result.unread)
+      } catch {
+        // The inbox shows errors when opened.
+      }
+    }
+    void refreshUnread()
+    const timer = window.setInterval(() => void refreshUnread(), 15000)
+    window.addEventListener('focus', refreshUnread)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshUnread)
+    }
+  }, [headers, viewingNotifications])
+
   useEffect(() => {
     if (!headers) return
     const requestHeaders = headers
@@ -133,17 +171,23 @@ export default function App() {
   }
 
   const detailID = page.startsWith('activity/') ? page.slice('activity/'.length) : null
-  const activeTab = detailID !== null ? 'catalog' : page
+  const feed = recommendationFeed(page)
+  const person = openedProfile(page)
+  const activeTab = detailID !== null || person?.origin === 'search' ? 'catalog'
+    : person?.origin === 'notifications' ? 'notifications' : feed || person ? 'recommendations' : page
   const detail = items?.find(({ activity }) => activity.id === detailID)
-  const term = query.trim().toLocaleLowerCase('ru')
-  const filtered = items?.filter(({ activity }) => (kind === 'all' || activity.kind === kind) &&
-    [activity.title, activity.description, activity.location].some((value) => value.toLocaleLowerCase('ru').includes(term)))
   const myItems = items?.filter(({ progress }) => progress.registeredAt)
   const mentorshipURL = config?.mentorshipUrl || itamURL
 
+  function retryLoad() {
+    setLoadError('')
+    setRetry((n) => n + 1)
+  }
+
   function navigation(className: string) {
     return <nav className={className} aria-label="Основная навигация">
-      {tabs.map((tab) => <a key={tab.id} href={'#' + tab.id} aria-current={activeTab === tab.id ? 'page' : undefined}>
+      {tabs.map((tab) => <a key={tab.id} href={'#' + tab.id} className={tab.id === 'support' ? 'nav-support' : undefined}
+        aria-current={activeTab === tab.id ? 'page' : undefined}>
         <span aria-hidden="true">{tab.icon}</span><span>{tab.label}</span>
       </a>)}
     </nav>
@@ -156,7 +200,16 @@ export default function App() {
           <span className="brand-sign">IT</span><strong>ITAM</strong>
         </a>
         {navigation('nav nav-desktop')}
-        <ExternalLink className="top-link" url={itamURL}>Сайт ITAM ↗</ExternalLink>
+        <div className="flex shrink-0 items-center gap-2">
+          <a className="top-link services-link" href="#services" aria-current={activeTab === 'services' ? 'page' : undefined}>Сервисы</a>
+          <a className="notifications-link" href="#notifications" aria-current={activeTab === 'notifications' ? 'page' : undefined}
+            aria-label={unread ? `Уведомления, непрочитанных: ${unread}` : 'Уведомления'} title="Уведомления">
+            <span className="notifications-icon" aria-hidden="true" />
+            <span className="notifications-label">Уведомления</span>
+            {unread > 0 && <span className="notifications-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
+          </a>
+          <ExternalLink className="top-link" url={itamURL}><span className="sr-only min-[900px]:not-sr-only">Сайт ITAM&nbsp;</span>↗</ExternalLink>
+        </div>
       </div>
     </header>
 
@@ -174,9 +227,9 @@ export default function App() {
         </div>
         {qrError && <p role="alert" className="error">{qrError}</p>}
       </form>}
-      {page !== 'services' && loadError && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 p-4">
+      {page !== 'services' && (!(page === 'profile' || page === 'support' || feed || person || viewingNotifications) || !headers) && loadError && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <p className="error">{loadError}</p>
-        <button type="button" className="button secondary" onClick={() => { setLoadError(''); setRetry((n) => n + 1) }}>Повторить</button>
+        <button type="button" className="button secondary" onClick={retryLoad}>Повторить</button>
       </div>}
 
       {page === 'catalog' && <>
@@ -189,22 +242,8 @@ export default function App() {
           </div>
         </section>
 
-        <section aria-labelledby="catalog-title" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="catalog-title" className="section-title">Каталог</h2>
-            <div className="filters" aria-label="Тип активности">
-              {([{ id: 'all', label: 'Все' }, { id: 'event', label: 'Мероприятия' }, { id: 'course', label: 'Курсы' }] as const).map((filter) =>
-                <button key={filter.id} type="button" aria-pressed={kind === filter.id} onClick={() => setKind(filter.id)}>{filter.label}</button>)}
-            </div>
-          </div>
-          <div className="search-wrap">
-            <span aria-hidden="true">⌕</span>
-            <input className="field search w-full" type="search" aria-label="Поиск по каталогу"
-              placeholder="Поиск по названию или месту" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </div>
-          {filtered ? (filtered.length ? <Cards items={filtered} /> : <p className="card p-5 text-muted">По вашему запросу ничего не найдено.</p>)
-            : !loadError && <p role="status" className="text-muted">Загружаем каталог…</p>}
-        </section>
+        <CatalogSearch items={items} headers={headers} loadError={loadError} query={query} kind={kind}
+          onQueryChange={setQuery} onKindChange={setKind} />
 
         <section aria-labelledby="services-title" className="space-y-4">
           <h2 id="services-title" className="section-title">Сервисы ITAM</h2>
@@ -226,6 +265,21 @@ export default function App() {
         <h1 className="section-title">Сервисы ITAM</h1>
         <Services mentorshipURL={mentorshipURL} />
       </section>}
+
+      {page === 'profile' && (headers ? <Profile headers={headers} />
+        : !loadError && <p className="text-muted" role="status">Загружаем профиль…</p>)}
+
+      {page === 'support' && (headers ? <SupportChat headers={headers} privacyURL={config?.supportPrivacyUrl} />
+        : !loadError && <p className="text-muted" role="status">Загружаем чат…</p>)}
+
+      {viewingNotifications && (headers ? <Notifications headers={headers} onUnread={setUnread} />
+        : !loadError && <p className="text-muted" role="status">Загружаем уведомления…</p>)}
+
+      {feed && (headers ? <Recommendations key={feed.id} feed={feed} headers={headers} />
+        : !loadError && <p className="text-muted" role="status">Загружаем рекомендации…</p>)}
+
+      {person && (headers ? <PublicProfile key={person.ref} reference={person.ref} origin={person.origin} headers={headers} />
+        : !loadError && <p className="text-muted" role="status">Загружаем профиль…</p>)}
 
       {detailID !== null && (detail && headers ?
         <ActivityDetail key={detailID + (qr?.id === detailID ? qr.code || '' : '')} item={detail} headers={headers}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"itatmisis-bot-extended/backend/internal/statefile"
 )
 
 var ErrRegistrationRequired = errors.New("registration required")
@@ -56,6 +58,18 @@ func (s *Store) Snapshot(user int64) map[string]Progress {
 	return result
 }
 
+func (s *Store) SharedRegistrations(user int64, registrations []string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for _, id := range registrations {
+		if s.users[user][id].RegisteredAt != nil {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *Store) Record(user int64, id string, now time.Time, checkIn bool) (Progress, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,7 +97,7 @@ func (s *Store) Record(user int64, id string, now time.Time, checkIn bool) (Prog
 		s.users[user] = entries
 	}
 	entries[id] = progress
-	if err := s.save(); err != nil {
+	if err := statefile.WriteJSON(s.path, s.users); err != nil {
 		if previous.RegisteredAt == nil {
 			delete(entries, id)
 		} else {
@@ -92,25 +106,4 @@ func (s *Store) Record(user int64, id string, now time.Time, checkIn bool) (Prog
 		return previous, err
 	}
 	return progress, nil
-}
-
-// Replace the previous snapshot only after the new file is fully written.
-func (s *Store) save() error {
-	file, err := os.CreateTemp(filepath.Dir(s.path), ".progress-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if err := json.NewEncoder(file).Encode(s.users); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), s.path)
 }

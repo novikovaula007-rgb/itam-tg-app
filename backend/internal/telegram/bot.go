@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -18,8 +19,37 @@ type Bot struct {
 	client     *http.Client
 }
 
+var ErrRecipientUnavailable = errors.New("Telegram recipient unavailable")
+
 func NewBot(token, miniAppURL string) *Bot {
-	return &Bot{token: token, miniAppURL: miniAppURL, client: &http.Client{Timeout: 45 * time.Second}}
+	return &Bot{token: token, miniAppURL: miniAppURL, client: &http.Client{
+		Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+func (b *Bot) SendProfileMessage(ctx context.Context, recipient int64, senderName, message, replyRef string) error {
+	payload := map[string]any{
+		"chat_id":              recipient,
+		"text":                 "Сообщение из ITAM\nОт: " + senderName + "\n\n" + message,
+		"link_preview_options": map[string]bool{"is_disabled": true},
+	}
+	if replyRef != "" {
+		target, err := url.Parse(b.miniAppURL)
+		if err != nil {
+			return errors.New("invalid Mini App URL")
+		}
+		query := target.Query()
+		query.Set("itam_person", replyRef)
+		target.RawQuery = query.Encode()
+		button := map[string]any{"text": "Ответить в ITAM", "web_app": map[string]string{"url": target.String()}}
+		payload["reply_markup"] = map[string]any{"inline_keyboard": [][]map[string]any{{button}}}
+	}
+	err := b.call(ctx, "sendMessage", payload, nil)
+	var apiErr *apiError
+	if errors.As(err, &apiErr) && (apiErr.code == http.StatusBadRequest || apiErr.code == http.StatusForbidden) {
+		return ErrRecipientUnavailable
+	}
+	return err
 }
 
 type update struct {

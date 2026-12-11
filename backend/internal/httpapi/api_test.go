@@ -95,7 +95,10 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 }
 
 func testInitData(now time.Time, token string, id int64) string {
-	user := fmt.Sprintf(`{"id":%d,"first_name":"Student"}`, id)
+	return testInitDataForUser(now, token, fmt.Sprintf(`{"id":%d,"first_name":"Student"}`, id))
+}
+
+func testInitDataForUser(now time.Time, token, user string) string {
 	authDate := fmt.Sprint(now.Unix())
 	checkString := "auth_date=" + authDate + "\nquery_id=test\nuser=" + user
 	secret := hmac.New(sha256.New, []byte("WebAppData"))

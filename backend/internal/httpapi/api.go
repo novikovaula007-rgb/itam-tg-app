@@ -13,14 +13,26 @@ import (
 
 	"itatmisis-bot-extended/backend/internal/activity"
 	"itatmisis-bot-extended/backend/internal/checkin"
+	"itatmisis-bot-extended/backend/internal/notification"
+	"itatmisis-bot-extended/backend/internal/profile"
+	"itatmisis-bot-extended/backend/internal/support"
 	"itatmisis-bot-extended/backend/internal/telegram"
 )
 
 type Config struct {
-	Demo          bool
-	BotToken      string
-	CheckInSecret string
-	MentorshipURL string
+	Demo                   bool
+	BotToken               string
+	CheckInSecret          string
+	MentorshipURL          string
+	Support                *support.Service
+	SupportHistory         *support.History
+	SupportPrivacyURL      string
+	Profiles               *profile.Store
+	ProfileReferences      *profile.References
+	ProfileMessenger       ProfileMessenger
+	Inbox                  *notification.Store
+	Organizers             *activity.OrganizerStore
+	RecommendationExamples bool
 }
 
 type server struct {
@@ -28,6 +40,7 @@ type server struct {
 	catalog activity.Catalog
 	store   *activity.Store
 	now     func() time.Time
+	contact contactWindow
 }
 
 func New(config Config, catalog activity.Catalog, store *activity.Store) http.Handler {
@@ -41,11 +54,27 @@ func (api *server) routes() http.Handler {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]any{"demo": api.config.Demo, "mentorshipUrl": api.config.MentorshipURL})
+		reply(w, http.StatusOK, map[string]any{
+			"demo": api.config.Demo, "mentorshipUrl": api.config.MentorshipURL, "supportPrivacyUrl": api.config.SupportPrivacyURL,
+		})
 	})
+	mux.HandleFunc("POST /api/support", api.askSupport)
+	mux.HandleFunc("GET /api/support/history", api.supportHistory)
+	mux.HandleFunc("GET /api/profile", api.ownProfile)
+	mux.HandleFunc("PUT /api/profile", api.ownProfile)
+	mux.HandleFunc("DELETE /api/profile", api.ownProfile)
+	mux.HandleFunc("GET /api/profiles/{ref}", api.publicProfile)
+	mux.HandleFunc("POST /api/profiles/{ref}/messages", api.messageProfile)
+	mux.HandleFunc("GET /api/notifications", api.notifications)
+	mux.HandleFunc("PUT /api/notifications/{id}/read", api.notifications)
+	mux.HandleFunc("GET /api/search/profiles", api.searchProfiles)
+	mux.HandleFunc("GET /api/recommendations/{feed}", api.recommendations)
 	mux.HandleFunc("GET /api/activities", api.list)
 	mux.HandleFunc("PUT /api/activities/{id}/registration", api.register)
 	mux.HandleFunc("PUT /api/activities/{id}/checkin", api.markAttendance)
+	mux.HandleFunc("GET /api/activities/{id}/organizer", api.organizerSettings)
+	mux.HandleFunc("PUT /api/activities/{id}/organizer", api.organizerSettings)
+	mux.HandleFunc("POST /api/activities/{id}/organizer/messages", api.messageOrganizer)
 	return mux
 }
 
@@ -155,26 +184,31 @@ func (s *server) checkInOpen(item activity.Activity, now time.Time) bool {
 }
 
 func (s *server) userID(r *http.Request) (int64, error) {
+	user, err := s.requestUser(r)
+	return user.ID, err
+}
+
+func (s *server) requestUser(r *http.Request) (telegram.User, error) {
 	if s.config.Demo {
 		raw := r.Header.Get("X-Demo-User")
 		if raw == "" {
-			return 0, nil
+			return telegram.User{}, nil
 		}
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
-			return 0, errors.New("invalid demo user")
+			return telegram.User{}, errors.New("invalid demo user")
 		}
-		return id, nil
+		return telegram.User{ID: id}, nil
 	}
 	header := r.Header.Get("Authorization")
 	if header == "" {
-		return 0, nil
+		return telegram.User{}, nil
 	}
 	value, ok := strings.CutPrefix(header, "tma ")
 	if !ok {
-		return 0, telegram.ErrInitData
+		return telegram.User{}, telegram.ErrInitData
 	}
-	return telegram.UserID(value, s.config.BotToken, s.now())
+	return telegram.Authenticate(value, s.config.BotToken, s.now())
 }
 
 func reply(w http.ResponseWriter, status int, payload any) {
