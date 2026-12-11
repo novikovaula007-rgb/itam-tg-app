@@ -13,7 +13,7 @@ import { SupportChat } from './SupportChat'
 import { authHeaders, launchTarget, readQR, scanQR } from './telegram'
 import type { QRTarget } from './telegram'
 
-type TabId = 'catalog' | 'recommendations' | 'mine' | 'profile'
+type TabId = 'catalog' | 'recommendations' | 'support' | 'mine' | 'profile'
 
 function TabIcon({ id }: { id: TabId }) {
   if (id === 'catalog') {
@@ -31,6 +31,14 @@ function TabIcon({ id }: { id: TabId }) {
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z" />
         <circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  if (id === 'support') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5c-1.3 0-2.6-.3-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />
+        <path d="M9 11.5h.01M12.5 11.5h.01M16 11.5h.01" />
       </svg>
     )
   }
@@ -53,6 +61,7 @@ function TabIcon({ id }: { id: TabId }) {
 const tabs: { id: TabId; label: string }[] = [
   { id: 'catalog', label: 'Каталог' },
   { id: 'recommendations', label: 'Лента' },
+  { id: 'support', label: 'ИИ-чат' },
   { id: 'mine', label: 'Мои записи' },
   { id: 'profile', label: 'Профиль' },
 ]
@@ -73,7 +82,7 @@ function currentPage() {
   const target = 'person/' + (new URLSearchParams(location.search).get('itam_person') || '')
   if (openedProfile(target)) return target
   const activity = launchTarget()
-  return activity ? 'activity/' + activity.id : 'catalog'
+  return activity ? 'activity/' + activity.id : 'support'
 }
 
 export default function App() {
@@ -89,7 +98,6 @@ export default function App() {
   const [manualOpen, setManualOpen] = useState(false)
   const [manual, setManual] = useState('')
   const [qrError, setQRError] = useState('')
-  const [chatDrawerOpen, setChatDrawerOpen] = useState(false)
   const manualInput = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
 
@@ -252,7 +260,7 @@ export default function App() {
     return (
       <nav className={className} aria-label="Основная навигация">
         {tabs.map((tab) => (
-          <a key={tab.id} href={'#' + tab.id} aria-current={activeTab === tab.id ? 'page' : undefined}>
+          <a key={tab.id} href={'#' + tab.id} className={tab.id === 'support' ? 'nav-support' : undefined} aria-current={activeTab === tab.id ? 'page' : undefined}>
             <span className="soft-icon" aria-hidden="true">
               <TabIcon id={tab.id} />
             </span>
@@ -501,40 +509,6 @@ export default function App() {
             )
           ))}
       </main>
-
-      {/* Плавающий круг ИИ-помощника справа снизу */}
-      {page !== 'support' && (
-        <button
-          type="button"
-          className="chat-fab"
-          aria-label="Открыть помощника ITAM"
-          onClick={() => setChatDrawerOpen(true)}
-        >
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-          </svg>
-        </button>
-      )}
-
-      {/* Выдвижное окно с реальным SupportChat */}
-      {chatDrawerOpen && page !== 'support' && (
-        <div className="chat-drawer-backdrop" onClick={() => setChatDrawerOpen(false)}>
-          <div className="chat-drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-3 flex justify-end">
-              <button type="button" className="button secondary" onClick={() => setChatDrawerOpen(false)}>
-                Закрыть
-              </button>
-            </div>
-            {headers ? (
-              <SupportChat headers={headers} privacyURL={config?.supportPrivacyUrl} />
-            ) : (
-              <p className="text-muted" role="status">
-                Загружаем чат…
-              </p>
-            )}
-          </div>
-        </div>
-      )}
 
       {navigation('nav nav-mobile')}
     </>

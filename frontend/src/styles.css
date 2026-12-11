@@ -590,65 +590,14 @@ a.card:hover {
   background: var(--panel);
 }
 
-/* Плавающий круг ИИ-помощника справа снизу */
-.chat-fab {
-  position: fixed;
-  right: max(1rem, calc(50vw - 444px));
-  bottom: calc(5rem + var(--bottom-safe-area));
-  z-index: 35;
-  width: 3.55rem;
-  height: 3.55rem;
-  border-radius: 999px;
-  border: none;
+/* Вкладка ИИ-чата выделена в навигации */
+.nav a.nav-support {
+  color: #f3f5f9;
+}
+
+.nav a.nav-support .soft-icon {
   background: var(--prism);
   color: #101218;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.45);
-  transition: transform 0.15s ease;
-}
-
-.chat-fab:hover {
-  transform: translateY(-2px);
-}
-
-.chat-fab:active {
-  transform: scale(0.95);
-}
-
-/* Всплывающее окно чата */
-.chat-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: rgba(8, 10, 14, 0.74);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.chat-drawer-panel {
-  width: min(100%, 540px);
-  max-height: 88dvh;
-  overflow-y: auto;
-  background: var(--panel);
-  border-radius: 1.6rem 1.6rem 0 0;
-  padding: 1.25rem 1.15rem calc(1.25rem + var(--bottom-safe-area));
-}
-
-@media (min-width: 640px) {
-  .chat-drawer-backdrop {
-    align-items: center;
-    padding: 1.25rem;
-  }
-  .chat-drawer-panel {
-    border-radius: 1.6rem;
-    max-height: 84vh;
-  }
-  .chat-fab {
-    bottom: 1.5rem;
-  }
 }
 
 @media (max-width: 639px) {
@@ -694,6 +643,13 @@ a.card:hover {
   }
   .nav-mobile a[aria-current="page"] .soft-icon {
     transform: translateY(-1px);
+  }
+  .nav-mobile a.nav-support .soft-icon {
+    width: 2.35rem;
+    height: 2.35rem;
+    margin-top: -0.55rem;
+    border-radius: 0.9rem;
+    box-shadow: 0 6px 16px rgba(155, 169, 222, 0.3);
   }
   .manual-panel {
     scroll-margin-block: 1rem 5rem;
