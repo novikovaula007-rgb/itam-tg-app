@@ -2,6 +2,7 @@ import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { useState } from 'react'
 import { recordProgress } from './api'
 import type { Activity, Listing, Progress } from './api'
+import { ActivityOrganizer } from './ActivityOrganizer'
 import { readQR, telegram } from './telegram'
 
 const date = new Intl.DateTimeFormat('ru-RU', {
@@ -30,12 +31,16 @@ function Status({ progress }: { progress: Progress }) {
   return null
 }
 
-export function Cards({ items }: { items: Listing[] }) {
+export function Cards({ items }: { items: (Listing & { reason?: string })[] }) {
   return <div className="grid gap-3 md:grid-cols-2">
-    {items.map(({ activity, progress }) => (
+    {items.map(({ activity, progress, reason }) => (
       <a key={activity.id} href={'#activity/' + activity.id} className="card group flex flex-col gap-3 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-2"><KindLabel activity={activity} /><Status progress={progress} /></div>
+        <div className="flex flex-wrap items-center gap-2"><KindLabel activity={activity} />
+          {activity.example && <span className="kind border text-muted">Тестовый пример</span>}
+          <Status progress={progress} />
+        </div>
         <h3 className="pr-3 text-xl font-bold tracking-tight sm:text-2xl">{activity.title}</h3>
+        {reason && <p className="text-sm font-semibold text-muted">{reason}</p>}
         <div className="mt-auto flex items-end justify-between gap-2">
           <div className="space-y-1 text-sm text-muted">
             <p>{schedule(activity)}</p>
@@ -126,7 +131,10 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
   return <section className="mx-auto max-w-2xl">
     <a className="text-link mb-4 inline-flex" href="#catalog">← Все активности</a>
     <article className="card space-y-5 p-5 sm:p-8">
-      <div className="flex flex-wrap gap-2"><KindLabel activity={activity} /><Status progress={progress} /></div>
+      <div className="flex flex-wrap gap-2"><KindLabel activity={activity} />
+        {activity.example && <span className="kind border text-muted">Тестовый пример</span>}
+        <Status progress={progress} />
+      </div>
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{activity.title}</h1>
       <dl className="detail-meta grid gap-3 rounded-2xl p-4 sm:grid-cols-2">
         <div><dt>Когда</dt><dd>{schedule(activity)}</dd></div>
@@ -164,5 +172,6 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
         {error && <p role="alert" className="error">{error}</p>}
       </div>
     </article>
+    <ActivityOrganizer activityId={activity.id} headers={headers} />
   </section>
 }

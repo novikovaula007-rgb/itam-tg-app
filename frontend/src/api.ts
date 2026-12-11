@@ -6,6 +6,8 @@ export interface Activity {
   title: string
   description: string
   location: string
+  topics?: string[]
+  example?: boolean
   startsAt: string
   endsAt: string
 }
@@ -25,6 +27,88 @@ export interface Listing {
 export interface Config {
   demo: boolean
   mentorshipUrl: string
+  supportPrivacyUrl?: string
+}
+
+export interface SupportAnswer {
+  text: string
+  links: { label: string; path: string }[]
+  ai?: boolean
+}
+
+export interface SupportTurn {
+  id: string
+  question: string
+  answer: SupportAnswer
+  createdAt: string
+}
+
+export interface UserProfile {
+  displayName: string
+  bio: string
+  contacts: string
+  interests: string[]
+  skills: string[]
+  seekingMentor: boolean
+  availableToMentor: boolean
+  discoverable: boolean
+  shareBio: boolean
+  shareContacts: boolean
+  allowMessages: boolean
+}
+
+export interface SuggestedActivity extends Listing {
+  reason: string
+}
+
+export interface SuggestedPerson {
+  profileRef?: string
+  displayName: string
+  interests: string[]
+  skills: string[]
+  reason?: string
+  example?: boolean
+  availableToMentor?: boolean
+}
+
+export interface PublicProfileData {
+  displayName: string
+  bio?: string
+  contacts?: string
+  interests: string[]
+  skills: string[]
+  availableToMentor: boolean
+  canMessage: boolean
+  example?: boolean
+}
+
+export interface ProfileResponse {
+  profile: UserProfile | null
+}
+
+export interface InboxNotification {
+  id: string
+  senderName: string
+  text: string
+  replyRef?: string
+  activityId?: string
+  activityTitle?: string
+  createdAt: string
+  readAt?: string
+}
+
+export type OrganizerMode = 'off' | 'contacts' | 'messages'
+
+export interface OrganizerSettings {
+  mode: OrganizerMode
+  contacts?: string
+  canEdit: boolean
+  canMessage: boolean
+}
+
+export interface NotificationInbox {
+  items: InboxNotification[]
+  unread: number
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {

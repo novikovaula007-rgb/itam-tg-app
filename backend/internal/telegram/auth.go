@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,21 +15,27 @@ import (
 )
 
 var ErrInitData = errors.New("invalid or expired Telegram initData")
+var validUsername = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
-func UserID(initData, token string, now time.Time) (int64, error) {
+type User struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}
+
+func Authenticate(initData, token string, now time.Time) (User, error) {
 	values, err := url.ParseQuery(initData)
 	if err != nil || token == "" {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
 	hash, err := hex.DecodeString(values.Get("hash"))
 	if err != nil || len(hash) != sha256.Size {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
 
 	lines := make([]string, 0, len(values))
 	for key, entries := range values {
 		if len(entries) != 1 || strings.ContainsAny(key, "=\r\n") || strings.ContainsAny(entries[0], "\r\n") {
-			return 0, ErrInitData
+			return User{}, ErrInitData
 		}
 		if key != "hash" {
 			lines = append(lines, key+"="+entries[0])
@@ -38,24 +45,25 @@ func UserID(initData, token string, now time.Time) (int64, error) {
 	mac := hmac.New(sha256.New, digest([]byte("WebAppData"), token))
 	mac.Write([]byte(strings.Join(lines, "\n")))
 	if !hmac.Equal(hash, mac.Sum(nil)) {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
 	issued, err := strconv.ParseInt(values.Get("auth_date"), 10, 64)
 	if err != nil {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
 	age := now.Sub(time.Unix(issued, 0))
 	if age < -time.Minute || age > time.Hour {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
 
-	var user struct {
-		ID int64 `json:"id"`
-	}
+	var user User
 	if err := json.Unmarshal([]byte(values.Get("user")), &user); err != nil || user.ID <= 0 {
-		return 0, ErrInitData
+		return User{}, ErrInitData
 	}
-	return user.ID, nil
+	if !validUsername.MatchString(user.Username) {
+		user.Username = ""
+	}
+	return user, nil
 }
 
 func digest(key []byte, message string) []byte {
