@@ -15,6 +15,62 @@ Telegram-бот и Mini App для активностей ITAM. Студент �
 
 Go-бэкенд использует стандартную библиотеку. Размещение исполняемых команд и приватных пакетов следует [шаблону Go Project Layout](https://github.com/golang-standards/project-layout/blob/master/README.md).
 
+## Быстрый старт для деплоя
+
+Короткая последовательность для запуска на сервере. Подробности и пояснения — в разделе «[Развёртывание в Telegram](#развёртывание-в-telegram)».
+
+Требуется: сервер с Docker и Docker Compose, публичный домен с DNS на этот сервер и открытые входящие порты TCP 80 и 443. Команды даны для bash (Linux и macOS); варианты для Windows приведены в PowerShell-блоках.
+
+```bash
+# 1. Клонируйте репозиторий и перейдите в него
+git clone <repo-url> itam-tg-app && cd itam-tg-app
+
+# 2. Создайте каталог активностей из примера и отредактируйте его под себя
+cp backend/configs/activities.example.json backend/configs/activities.json
+
+# 3. Создайте .env и сгенерируйте секрет для кодов
+cp .env.example .env
+openssl rand -hex 32   # вставьте результат в CHECKIN_SECRET ниже
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone <repo-url> itam-tg-app; cd itam-tg-app
+Copy-Item backend/configs/activities.example.json backend/configs/activities.json
+Copy-Item .env.example .env
+docker run --rm alpine/openssl rand -hex 32   # если openssl не установлен
+```
+
+Заполните `.env` (значения ниже — для боевого режима Telegram):
+
+```dotenv
+APP_MODE=telegram
+SITE_ADDRESS=app.example.org
+BIND_ADDRESS=0.0.0.0
+HTTP_PORT=80
+HTTPS_PORT=443
+TELEGRAM_BOT_TOKEN=замените_токеном_из_BotFather
+PUBLIC_WEBAPP_URL=https://app.example.org/
+CHECKIN_SECRET=замените_случайным_ключом
+MENTORSHIP_URL=https://itatmisis.ru/
+BOT_POLLING=true
+CATALOG_SOURCE=./backend/configs/activities.json
+```
+
+```bash
+# 4. Соберите и запустите контейнеры
+docker compose up --build -d
+
+# 5. Проверьте, что API отвечает (ожидается ответ от /api/health)
+curl -fsS https://app.example.org/api/health
+# Windows (PowerShell): curl.exe -fsS https://app.example.org/api/health
+```
+
+6. В [@BotFather](https://t.me/BotFather) назначьте `https://app.example.org/` как **Main Mini App** бота (это включает ссылки `?startapp=`). Дополнительно можно задать кнопку меню через `/setmenubutton`.
+
+Готово: приложение открывается по адресу `https://app.example.org/` и запускается из Telegram. Полезные команды: `docker compose ps` — статус, `docker compose logs -f backend` — логи, `docker compose down` — остановка. Для демо-режима без Telegram используйте `APP_MODE=demo`; после правки каталога выполните `docker compose up -d --force-recreate backend`.
+
 ## Локальная разработка
 
 Нужны Go 1.24+ и Node.js 24 LTS или Node.js 22.12+ с npm.
@@ -24,6 +80,14 @@ Go-бэкенд использует стандартную библиотеку
 ```bash
 cd backend
 APP_MODE=demo go run ./cmd/server
+```
+
+Windows (PowerShell):
+
+```powershell
+cd backend
+$env:APP_MODE = "demo"
+go run ./cmd/server
 ```
 
 Во втором терминале запустите Vite из корня проекта.
@@ -54,6 +118,8 @@ npm run typecheck
 npm run build
 ```
 
+Нужен полный цикл в Telegram на локальной машине — Mini App, `?startapp=` и QR без VPS? Пошаговый сценарий с туннелем: [docs/local-development.md](docs/local-development.md).
+
 ## Docker
 
 ### Демо
@@ -66,13 +132,15 @@ docker compose up --build -d
 docker compose ps
 ```
 
+В Windows вместо `cp` выполните `Copy-Item .env.example .env`, остальные команды совпадают.
+
 Откройте [http://localhost:8080](http://localhost:8080). Для демо-кода используйте `docker compose exec -T backend checkin -demo -id hack-night`. Остановить контейнеры можно командой `docker compose down`. Данные сохраняются в томе `app_data`.
 
 ### Развёртывание в Telegram
 
 1. Создайте бота через [@BotFather](https://t.me/BotFather). Подготовьте публичный домен, направьте DNS на сервер и откройте входящие порты TCP 80 и 443.
-2. Выполните `cp backend/configs/activities.example.json backend/configs/activities.json`. Замените примеры своими активностями. Укажите даты в RFC 3339 с часовым поясом. Допустимые значения `kind` — `event` и `course`. Для `id` используйте до 30 строчных латинских букв, цифр или дефисов, начиная с буквы или цифры. Сохраняйте ID опубликованной активности при изменении её описания или даты. Для нового потока курса назначайте новый ID.
-3. Заполните `.env` по примеру ниже. Сгенерируйте ключ для кодов командой `openssl rand -hex 32`. Направьте `MENTORSHIP_URL` на страницу программы, если есть отдельная ссылка. По умолчанию кнопка ведёт на официальный сайт ITAM.
+2. Выполните `cp backend/configs/activities.example.json backend/configs/activities.json` (Windows: `Copy-Item backend/configs/activities.example.json backend/configs/activities.json`). Замените примеры своими активностями. Укажите даты в RFC 3339 с часовым поясом. Допустимые значения `kind` — `event` и `course`. Для `id` используйте до 30 строчных латинских букв, цифр или дефисов, начиная с буквы или цифры. Сохраняйте ID опубликованной активности при изменении её описания или даты. Для нового потока курса назначайте новый ID.
+3. Заполните `.env` по примеру ниже. Сгенерируйте ключ для кодов командой `openssl rand -hex 32` (если `openssl` не установлен: `docker run --rm alpine/openssl rand -hex 32`). Направьте `MENTORSHIP_URL` на страницу программы, если есть отдельная ссылка. По умолчанию кнопка ведёт на официальный сайт ITAM.
 
 ```dotenv
 APP_MODE=telegram
@@ -104,10 +172,23 @@ link="$(docker compose exec -T backend checkin -id welcome-meetup -bot YOUR_BOT 
 printf '%s\n' "$link"
 ```
 
-Установите `qrencode` командой `brew install qrencode` или `sudo apt install qrencode`. Создайте QR-код ссылки и покажите его на входе.
+Windows (PowerShell):
+
+```powershell
+$link = docker compose exec -T backend checkin -id welcome-meetup -bot YOUR_BOT -ttl 15m
+$link
+```
+
+Установите `qrencode`: `brew install qrencode` (macOS), `sudo apt install qrencode` (Debian/Ubuntu) или `choco install qrencode` / `scoop install qrencode` (Windows). Создайте QR-код ссылки и покажите его на входе.
 
 ```bash
 printf '%s' "$link" | qrencode -s 8 -o itam-checkin.png
+```
+
+Windows (PowerShell):
+
+```powershell
+qrencode -s 8 -o itam-checkin.png "$link"
 ```
 
 В мобильном Telegram кнопка «Сканировать QR» открывает встроенный сканер. Системная камера также может открыть ссылку Telegram. Для ручного ввода передайте ту же ссылку или получите код, убрав флаг `-bot`. Когда код истечёт, выпустите новый. Для постоянного QR, который только открывает карточку, закодируйте `https://t.me/YOUR_BOT?startapp=event_welcome-meetup`.
