@@ -19,13 +19,15 @@ type Activity struct {
 }
 
 type Person struct {
+	SearchAliases     string   `json:"-"`
 	OwnerID           int64    `json:"-"`
 	ProfileRef        string   `json:"profileRef,omitempty"`
 	DisplayName       string   `json:"displayName"`
+	StudyGroup        string   `json:"studyGroup,omitempty"`
+	PhotoURL          string   `json:"photoUrl,omitempty"`
 	Interests         []string `json:"interests"`
 	Skills            []string `json:"skills"`
 	Reason            string   `json:"reason,omitempty"`
-	Example           bool     `json:"example,omitempty"`
 	AvailableToMentor bool     `json:"availableToMentor,omitempty"`
 }
 
@@ -37,7 +39,7 @@ func Activities(catalog activity.Catalog, viewer *profile.Profile, progress map[
 	preferences := profileTopics(viewer)
 	var candidates []ranked
 	for _, item := range catalog.Activities {
-		if item.Kind != kind || !now.Before(item.EndsAt) || progress[item.ID].RegisteredAt != nil {
+		if item.Kind != kind || (!item.Provisional && !now.Before(item.RegistrationClosesAt())) || progress[item.ID].RegisteredAt != nil {
 			continue
 		}
 		topics := topicSet(item.Topics)
@@ -54,9 +56,11 @@ func Activities(catalog activity.Catalog, viewer *profile.Profile, progress map[
 				score++
 			}
 		}
-		reason := "Ближайшее по расписанию"
+		reason := ""
 		if score > 0 {
 			reason = "Подходит по вашему профилю"
+		} else if !item.Provisional {
+			reason = "Ближайшее по расписанию"
 		}
 		candidates = append(candidates, ranked{Activity{Item: item, Reason: reason}, score})
 	}
@@ -71,7 +75,7 @@ func Activities(catalog activity.Catalog, viewer *profile.Profile, progress map[
 	return items
 }
 
-func People(profiles map[int64]profile.Profile, viewer *profile.Profile, progress map[string]activity.Progress, store *activity.Store, mentors bool) []Person {
+func People(profiles map[int64]profile.Profile, viewer *profile.Profile, progress map[string]activity.Progress, store *activity.Store, mentors bool, managed ...Person) []Person {
 	type ranked struct {
 		Person
 		user    int64
@@ -124,17 +128,21 @@ func People(profiles map[int64]profile.Profile, viewer *profile.Profile, progres
 		return cmp.Or(cmp.Compare(b.shared, a.shared), cmp.Compare(b.overlap, a.overlap),
 			cmp.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)), cmp.Compare(a.user, b.user))
 	})
-	candidates = candidates[:min(len(candidates), feedLimit)]
-	items := make([]Person, 0, len(candidates))
+	var listed []Person
+	if mentors {
+		listed = managed
+	}
+	candidates = candidates[:min(len(candidates), max(0, feedLimit-len(listed)))]
+	items := make([]Person, 0, len(candidates)+len(listed))
 	for _, candidate := range candidates {
 		items = append(items, candidate.Person)
 	}
-	return items
+	return append(items, listed...)
 }
 
 func personFromProfile(user int64, p profile.Profile) Person {
 	return Person{
-		OwnerID: user, DisplayName: p.DisplayName, Interests: append([]string{}, p.Interests...),
+		OwnerID: user, DisplayName: p.DisplayName, StudyGroup: p.StudyGroup, PhotoURL: p.PhotoURL, Interests: append([]string{}, p.Interests...),
 		Skills: append([]string{}, p.Skills...), AvailableToMentor: p.AvailableToMentor,
 	}
 }

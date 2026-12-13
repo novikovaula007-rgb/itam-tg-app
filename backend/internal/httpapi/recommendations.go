@@ -43,11 +43,8 @@ func (s *server) recommendations(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		mentors := feed == "mentors"
-		items := recommendation.People(candidates, viewer, progress, s.store, mentors)
+		items := recommendation.People(candidates, viewer, progress, s.store, mentors, s.managedMentors()...)
 		s.addProfileReferences(items)
-		if s.config.RecommendationExamples {
-			items = recommendation.WithExamples(items, s.catalog, progress, mentors)
-		}
 		reply(w, http.StatusOK, items)
 		return
 	}
@@ -56,7 +53,7 @@ func (s *server) recommendations(w http.ResponseWriter, r *http.Request) {
 		kind = "course"
 	}
 	now := s.now()
-	items := recommendation.Activities(s.catalog, viewer, progress, kind, now)
+	items := recommendation.Activities(s.currentCatalog(), viewer, progress, kind, now)
 	result := make([]suggestedActivity, 0, len(items))
 	for _, item := range items {
 		result = append(result, suggestedActivity{

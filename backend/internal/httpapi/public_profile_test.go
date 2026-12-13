@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,18 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"itatmisis-bot-extended/backend/internal/notification"
 	"itatmisis-bot-extended/backend/internal/profile"
-	"itatmisis-bot-extended/backend/internal/telegram"
 )
 
-type profileSenderFunc func(context.Context, int64, string, string, string) error
-
-func (f profileSenderFunc) SendProfileMessage(ctx context.Context, id int64, name, text, ref string) error {
-	return f(ctx, id, name, text, ref)
-}
-
-func TestPublicProfileVisibilityAndMessageDelivery(t *testing.T) {
+func TestPublicProfileVisibility(t *testing.T) {
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	const token = "public-profile-test-token"
 	store, err := profile.OpenStore(t.TempDir())
@@ -31,44 +22,16 @@ func TestPublicProfileVisibilityAndMessageDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inboxDir := t.TempDir()
-	inbox, err := notification.OpenStore(inboxDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sender := profile.Profile{DisplayName: "Sender", Discoverable: true, AllowMessages: true}
-	recipient := profile.Profile{DisplayName: "Recipient", Bio: "PRIVATE BIO", Contacts: "@test_contact", Discoverable: true}
+	recipient := profile.Profile{DisplayName: "Recipient", FullName: "Private legal name", Bio: "PRIVATE BIO", Contacts: "@test_contact", GitHubURL: "https://github.com/recipient", TelegramUsername: "telegram_recipient", ShareTelegramUsername: true, Discoverable: true}
 	save := func(id int64, p profile.Profile) {
 		t.Helper()
 		if err := store.Save(id, p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	save(42, sender)
 	save(43, recipient)
-	var calls int
-	var deliveryError error
-	messenger := profileSenderFunc(func(ctx context.Context, id int64, name, text, ref string) error {
-		t.Helper()
-		calls++
-		expectedName := "Sender"
-		if calls == 1 {
-			expectedName += " (@signed_sender)"
-		}
-		replyOwner, valid := refs.Open(ref)
-		if id != 43 || name != expectedName || text != "Привет!" || !valid || replyOwner != 42 {
-			t.Fatalf("unexpected delivery: id=%d name=%q text=%q reply=%d", id, name, text, replyOwner)
-		}
-		if _, ok := ctx.Deadline(); !ok {
-			t.Fatal("Telegram request must have a deadline")
-		}
-		if received, err := inbox.List(id); err != nil || received.Unread != calls {
-			t.Fatalf("expected the inbox to be saved before Telegram delivery: %+v, %v", received, err)
-		}
-		return deliveryError
-	})
 	s := &server{
-		config: Config{BotToken: token, Profiles: store, ProfileReferences: refs, ProfileMessenger: messenger, Inbox: inbox, RecommendationExamples: true},
+		config: Config{BotToken: token, Profiles: store, ProfileReferences: refs},
 		now:    func() time.Time { return now },
 	}
 	handler := s.routes()
@@ -87,71 +50,49 @@ func TestPublicProfileVisibilityAndMessageDelivery(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	const message = `{"message":" Привет! "}`
 	path := "/api/profiles/" + refs.Seal(43)
 	call(http.MethodGet, path, "", "", http.StatusUnauthorized)
-	call(http.MethodPost, path+"/messages", "", message, http.StatusUnauthorized)
 	call(http.MethodGet, "/api/profiles/43", auth, "", http.StatusNotFound)
-	call(http.MethodPost, path+"/messages", auth, message, http.StatusForbidden)
 	var card publicProfile
 	body := call(http.MethodGet, path, auth, "", http.StatusOK)
-	if err := json.Unmarshal([]byte(body), &card); err != nil || card.DisplayName != "Recipient" || card.Bio != "" || card.Contacts != "" || card.CanMessage {
+	if err := json.Unmarshal([]byte(body), &card); err != nil || card.DisplayName != "Recipient" || card.TelegramUsername != "" || strings.Contains(body, recipient.FullName) {
 		t.Fatalf("unexpected public fields: %s", body)
 	}
-	recipient.ShareBio, recipient.ShareContacts, recipient.AllowMessages = true, true, true
+	recipient.ShareBio, recipient.ShareContacts, recipient.ShareGitHub = true, true, true
 	save(43, recipient)
+	signed := testInitDataForUser(now, token, `{"id":43,"first_name":"Demo","username":"signed_recipient","photo_url":"https://t.me/i/userpic/320/sample.svg"}`)
+	call(http.MethodPatch, "/api/profile", "", "", http.StatusUnauthorized)
+	call(http.MethodPatch, "/api/profile", signed, "", http.StatusOK)
 	body = call(http.MethodGet, path, auth, "", http.StatusOK)
-	if err := json.Unmarshal([]byte(body), &card); err != nil || !card.CanMessage || card.Bio != "PRIVATE BIO" || card.Contacts != "@test_contact" {
+	if err := json.Unmarshal([]byte(body), &card); err != nil || strings.Contains(body, "PRIVATE BIO") || strings.Contains(body, "@test_contact") ||
+		card.TelegramUsername != "signed_recipient" || card.PhotoURL != "https://t.me/i/userpic/320/sample.svg" {
 		t.Fatalf("expected explicitly shared fields: %s", body)
 	}
-	call(http.MethodPost, path+"/messages", testInitData(now, token, 43), message, http.StatusForbidden)
-	call(http.MethodPost, path+"/messages", testInitData(now, token, 44), message, http.StatusConflict)
-	call(http.MethodGet, "/api/profiles/example-tony", auth, "", http.StatusOK)
-	call(http.MethodPost, "/api/profiles/example-tony/messages", auth, message, http.StatusForbidden)
-	call(http.MethodPost, path+"/messages", auth, `{"message":"  "}`, http.StatusUnprocessableEntity)
-	signedUsername := testInitDataForUser(now, token, `{"id":42,"first_name":"Sender","username":"signed_sender"}`)
-	call(http.MethodPost, path+"/messages", strings.Replace(signedUsername, "signed_sender", "fake_sender", 1), message, http.StatusUnauthorized)
-	call(http.MethodPost, path+"/messages", signedUsername, `{"message":"Привет!","username":"fake_sender"}`, http.StatusBadRequest)
-	if body := call(http.MethodPost, path+"/messages", signedUsername, message, http.StatusOK); !strings.Contains(body, `"telegramDelivered":true`) {
-		t.Fatalf("unexpected delivery result: %s", body)
+	if strings.Contains(body, recipient.GitHubURL) || strings.Contains(body, recipient.TelegramUsername) {
+		t.Fatalf("public profile exposed retired or stale contact fields: %s", body)
 	}
-	deliveryError = telegram.ErrRecipientUnavailable
-	if body := call(http.MethodPost, path+"/messages", auth, message, http.StatusOK); !strings.Contains(body, `"telegramDelivered":false`) {
-		t.Fatalf("expected local delivery even when Telegram is unavailable: %s", body)
+	directory := call(http.MethodGet, "/api/search/profiles?kind=people", auth, "", http.StatusOK)
+	if !strings.Contains(directory, card.PhotoURL) || strings.Contains(directory, card.TelegramUsername) || strings.Contains(directory, recipient.FullName) {
+		t.Fatalf("expected a photo, but no contact information in the directory: %s", directory)
 	}
-	call(http.MethodPost, path+"/messages", auth, message, http.StatusTooManyRequests)
-	recipient.Discoverable = false
-	save(43, recipient)
+	call(http.MethodPut, "/api/profile", signed, `{"displayName":"Recipient","discoverable":true,"shareContacts":true,"photoUrl":"https://example.test/forged.svg"}`, http.StatusOK)
+	body = call(http.MethodGet, path, auth, "", http.StatusOK)
+	if !strings.Contains(body, card.PhotoURL) || !strings.Contains(body, card.TelegramUsername) || strings.Contains(body, "forged.svg") {
+		t.Fatalf("expected signed identity without requiring a manual contact field: %s", body)
+	}
+	call(http.MethodPut, "/api/profile", signed, `{"displayName":"Recipient","discoverable":true,"shareContacts":false}`, http.StatusOK)
+	body = call(http.MethodGet, path, auth, "", http.StatusOK)
+	if strings.Contains(body, card.TelegramUsername) {
+		t.Fatalf("existing username must stay hidden until confirmation: %s", body)
+	}
+	call(http.MethodPut, "/api/profile/visibility", signed, `{"discoverable":true,"confirmWelcome":true}`, http.StatusOK)
+	call(http.MethodPut, "/api/profile", signed, `{"displayName":"Recipient","fullName":"Private legal name","about":"New public bio","bio":"unused bio","contacts":"unused contact"}`, http.StatusOK)
+	body = call(http.MethodGet, path, auth, "", http.StatusOK)
+	if !strings.Contains(body, card.TelegramUsername) || !strings.Contains(body, card.PhotoURL) ||
+		!strings.Contains(body, "New public bio") || strings.Contains(body, "unused bio") || strings.Contains(body, "unused contact") || strings.Contains(body, recipient.FullName) {
+		t.Fatalf("only the signed identity should appear with the remaining public profile fields: %s", body)
+	}
+	call(http.MethodPut, "/api/profile/visibility", signed, `{"discoverable":false}`, http.StatusOK)
 	call(http.MethodGet, path, auth, "", http.StatusNotFound)
-	call(http.MethodPost, path+"/messages", auth, message, http.StatusNotFound)
-	if calls != 2 {
-		t.Fatalf("unexpected number of delivery attempts: %d", calls)
-	}
-	const notifications = "/api/notifications"
-	ownerAuth := testInitData(now, token, 43)
-	call(http.MethodGet, notifications, "", "", http.StatusUnauthorized)
-	if body := call(http.MethodGet, notifications, auth, "", http.StatusOK); !strings.Contains(body, `"items":[]`) {
-		t.Fatalf("sender can read recipient messages: %s", body)
-	}
-	s.config.Inbox, err = notification.OpenStore(inboxDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body := call(http.MethodGet, notifications+"?summary=1", ownerAuth, "", http.StatusOK); strings.TrimSpace(body) != `{"unread":2}` {
-		t.Fatalf("unexpected notification summary: %s", body)
-	}
-	var received notification.Inbox
-	body = call(http.MethodGet, notifications, ownerAuth, "", http.StatusOK)
-	if err := json.Unmarshal([]byte(body), &received); err != nil || received.Unread != 2 || len(received.Items) != 2 ||
-		received.Items[1].SenderName != "Sender (@signed_sender)" || received.Items[1].Text != "Привет!" {
-		t.Fatalf("unexpected inbox after reloading: %s", body)
-	}
-	readPath := notifications + "/" + received.Items[0].ID + "/read"
-	call(http.MethodPut, readPath, auth, "", http.StatusNotFound)
-	first := call(http.MethodPut, readPath, ownerAuth, "", http.StatusOK)
-	now = now.Add(time.Minute)
-	second := call(http.MethodPut, readPath, ownerAuth, "", http.StatusOK)
-	if first != second || !strings.Contains(first, `"unread":1`) {
-		t.Fatalf("marking the same notification twice changed the result: %s / %s", first, second)
-	}
+	call(http.MethodGet, "/api/profiles/example-tony", auth, "", http.StatusNotFound)
 }

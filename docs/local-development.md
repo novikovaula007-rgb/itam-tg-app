@@ -8,10 +8,12 @@
 
 ### Демо
 
+Для проверки записи добавьте активность с ID `local-event` в `backend/configs/activities.example.json`.
+
 ```bash
 cp .env.example .env
 docker compose up --build -d
-docker compose exec -T backend checkin -demo -id hack-night
+docker compose exec -T backend checkin -demo -id local-event
 ```
 
 Windows (PowerShell):
@@ -19,10 +21,10 @@ Windows (PowerShell):
 ```powershell
 Copy-Item .env.example .env
 docker compose up --build -d
-docker compose exec -T backend checkin -demo -id hack-night
+docker compose exec -T backend checkin -demo -id local-event
 ```
 
-Откройте [http://localhost:8080](http://localhost:8080), запишитесь на «Хакатон ITAM», вставьте выданный код в карточку или в поле «Код или ссылка от организатора» и проверьте «Мои записи». Остановка — `docker compose down`, полный сброс — `docker compose down -v`.
+Откройте [http://localhost:8080](http://localhost:8080), запишитесь на добавленную активность, вставьте выданный код в карточку или в поле «Код или ссылка от организатора» и проверьте «Мои записи». Остановка — `docker compose down`, полный сброс — `docker compose down -v`.
 
 ### Telegram на локальной машине через Tailscale
 
@@ -114,12 +116,12 @@ docker compose ps
 
 В Windows: `Copy-Item .env.example .env`, остальные команды совпадают.
 
-Откройте [http://localhost:8080](http://localhost:8080). Демо-каталог задан в коде (`activity.Demo`): `hack-night`, `go-basics`, `career-meetup`, `design-workshop` — стартуют через 2, 5, 8 и 10 дней в 18:30 MSK. В demo-режиме окна записи и чекина всегда открыты.
+Откройте [http://localhost:8080](http://localhost:8080). Добавьте активность с ID `local-event` в `backend/configs/activities.example.json` перед запуском. В demo-режиме окна записи и чекина всегда открыты.
 
-Полный цикл: запишитесь на «Хакатон ITAM», выпустите код и вставьте его в карточку или в поле «Код или ссылка от организатора» (кнопка «Сканировать QR»).
+Полный цикл: запишитесь на добавленную активность, выпустите код и вставьте его в карточку или в поле «Код или ссылка от организатора» (кнопка «Сканировать QR»).
 
 ```bash
-docker compose exec -T backend checkin -demo -id hack-night
+docker compose exec -T backend checkin -demo -id local-event
 ```
 
 После подтверждения проверьте «Мои записи» и обновите страницу — отметка должна сохраниться.
@@ -164,7 +166,7 @@ npm install
 npm run dev
 ```
 
-Откройте [http://localhost:5173](http://localhost:5173). Vite проксирует `/api` на `127.0.0.1:8080`; другой адрес задаётся переменной `API_PROXY_TARGET`. Демо-код выпускается из `backend/`: `go run ./cmd/checkin -demo -id hack-night`.
+Откройте [http://localhost:5173](http://localhost:5173). Vite проксирует `/api` на `127.0.0.1:8080`; другой адрес задаётся переменной `API_PROXY_TARGET`. Демо-код выпускается из `backend/`: `go run ./cmd/checkin -demo -id local-event`.
 
 ## Сценарий 2: полный цикл в Telegram
 
@@ -181,7 +183,7 @@ Windows: `Copy-Item backend/configs/activities.example.json backend/configs/acti
 - `id` — `^[a-z0-9][a-z0-9-]{0,29}$`: до 30 символов, строчные латинские буквы, цифры и дефис, первый символ — не дефис; ID уникальны.
 - `kind` — `event` или `course`.
 - `title`, `description`, `location` — непустые.
-- `startsAt`, `endsAt` — RFC 3339 с часовым поясом; `endsAt` строго позже `startsAt`.
+- `startsAt` — дата и время начала в RFC 3339 с часовым поясом.
 - ID опубликованной активности не меняется; для нового потока курса назначается новый ID.
 
 Файл монтируется в контейнер read-only и читается при старте. После правки каталога:
@@ -190,7 +192,7 @@ Windows: `Copy-Item backend/configs/activities.example.json backend/configs/acti
 docker compose up -d --force-recreate backend
 ```
 
-Для проверки чекина добавьте активность со `startsAt` в ближайшие 15–30 минут: окно чекина открывается за 30 минут до начала и закрывается в `endsAt`.
+Для проверки чекина добавьте активность со `startsAt` в ближайшие 15–30 минут: окно чекина открывается за 30 минут до начала и закрывается через 90 минут после начала.
 
 ### 2.2. Окружение
 
@@ -393,7 +395,7 @@ qrencode -s 8 -o itam-checkin.png "$link"
 
 7. Проверьте «Мои записи»: видны даты записи и чекина. Повторная запись и повторная отметка сохраняют исходные даты.
 8. Перезапустите Mini App из Telegram — прогресс сохраняется. Если приложение открыто дольше часа, авторизация истечёт: закройте и откройте его заново.
-9. Проверьте окна: запись доступна до `endsAt`, чекин — с 30 минут до `startsAt` и до `endsAt`, код действует до истечения TTL (по умолчанию 15m, максимум 30m).
+9. Проверьте окна: запись доступна до 90 минут после начала, чекин открывается за 30 минут до начала и закрывается через 90 минут после него, код действует до истечения TTL (по умолчанию 15m, максимум 30m).
 
 ### 2.7. Остановка
 
@@ -442,7 +444,7 @@ docker compose up -d --force-recreate backend   # после правки кат
 docker compose down                              # down -v — сброс данных
 
 # коды организатора
-docker compose exec -T backend checkin -demo -id hack-night
+docker compose exec -T backend checkin -demo -id local-event
 docker compose exec -T backend checkin -id <activity-id> -bot <bot-name> -ttl 15m
 
 # здоровье

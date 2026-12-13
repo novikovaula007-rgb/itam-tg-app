@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,26 +14,22 @@ import (
 
 	"itatmisis-bot-extended/backend/internal/activity"
 	"itatmisis-bot-extended/backend/internal/checkin"
-	"itatmisis-bot-extended/backend/internal/notification"
 	"itatmisis-bot-extended/backend/internal/profile"
-	"itatmisis-bot-extended/backend/internal/support"
 	"itatmisis-bot-extended/backend/internal/telegram"
 )
 
 type Config struct {
-	Demo                   bool
-	BotToken               string
-	CheckInSecret          string
-	MentorshipURL          string
-	Support                *support.Service
-	SupportHistory         *support.History
-	SupportPrivacyURL      string
-	Profiles               *profile.Store
-	ProfileReferences      *profile.References
-	ProfileMessenger       ProfileMessenger
-	Inbox                  *notification.Store
-	Organizers             *activity.OrganizerStore
-	RecommendationExamples bool
+	Demo                 bool
+	BotToken             string
+	CheckInSecret        string
+	MentorshipURL        string
+	MentorRequests       *MentorRequests
+	Profiles             *profile.Store
+	ProfileReferences    *profile.References
+	Organizers           *activity.OrganizerStore
+	AdminTelegramIDs     []int64
+	AdminStore           *AdminStore
+	SendTelegramDocument func(context.Context, int64, string, []byte) error
 }
 
 type server struct {
@@ -40,7 +37,6 @@ type server struct {
 	catalog activity.Catalog
 	store   *activity.Store
 	now     func() time.Time
-	contact contactWindow
 }
 
 func New(config Config, catalog activity.Catalog, store *activity.Store) http.Handler {
@@ -55,26 +51,41 @@ func (api *server) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]any{
-			"demo": api.config.Demo, "mentorshipUrl": api.config.MentorshipURL, "supportPrivacyUrl": api.config.SupportPrivacyURL,
+			"demo": api.config.Demo, "mentorshipUrl": api.config.MentorshipURL,
 		})
 	})
-	mux.HandleFunc("POST /api/support", api.askSupport)
-	mux.HandleFunc("GET /api/support/history", api.supportHistory)
 	mux.HandleFunc("GET /api/profile", api.ownProfile)
 	mux.HandleFunc("PUT /api/profile", api.ownProfile)
+	mux.HandleFunc("PATCH /api/profile", api.ownProfile)
+	mux.HandleFunc("PUT /api/profile/visibility", api.profileVisibility)
 	mux.HandleFunc("DELETE /api/profile", api.ownProfile)
 	mux.HandleFunc("GET /api/profiles/{ref}", api.publicProfile)
-	mux.HandleFunc("POST /api/profiles/{ref}/messages", api.messageProfile)
-	mux.HandleFunc("GET /api/notifications", api.notifications)
-	mux.HandleFunc("PUT /api/notifications/{id}/read", api.notifications)
 	mux.HandleFunc("GET /api/search/profiles", api.searchProfiles)
+	mux.HandleFunc("GET /api/search/profiles/skills", api.profileSkills)
+	mux.HandleFunc("GET /api/mentor-requests", api.listMentorRequests)
+	mux.HandleFunc("PUT /api/mentor-requests/{ref}", api.createMentorRequest)
+	mux.HandleFunc("DELETE /api/mentor-requests/{ref}", api.withdrawMentorRequest)
 	mux.HandleFunc("GET /api/recommendations/{feed}", api.recommendations)
 	mux.HandleFunc("GET /api/activities", api.list)
 	mux.HandleFunc("PUT /api/activities/{id}/registration", api.register)
+	mux.HandleFunc("DELETE /api/activities/{id}/registration", api.register)
 	mux.HandleFunc("PUT /api/activities/{id}/checkin", api.markAttendance)
 	mux.HandleFunc("GET /api/activities/{id}/organizer", api.organizerSettings)
 	mux.HandleFunc("PUT /api/activities/{id}/organizer", api.organizerSettings)
-	mux.HandleFunc("POST /api/activities/{id}/organizer/messages", api.messageOrganizer)
+	mux.HandleFunc("GET /api/admin/access", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusOK, map[string]bool{"allowed": api.isAdmin(r) && api.config.AdminStore != nil})
+	})
+	mux.HandleFunc("GET /api/admin", api.adminOnly(api.adminOverview))
+	mux.HandleFunc("GET /api/admin/mentor-requests", api.adminOnly(api.adminMentorRequests))
+	mux.HandleFunc("PATCH /api/admin/mentor-requests/{applicant}/{recipient}", api.adminOnly(api.reviewMentorRequest))
+	mux.HandleFunc("GET /api/admin/activities/{id}/registrations", api.adminOnly(api.adminRegistrations))
+	mux.HandleFunc("GET /api/admin/activities/{id}/registrations.xlsx", api.adminOnly(api.exportAdminRegistrations))
+	mux.HandleFunc("POST /api/admin/activities/{id}/registrations.xlsx", api.adminOnly(api.exportAdminRegistrations))
+	mux.HandleFunc("POST /api/admin/activities", api.adminOnly(api.saveAdminActivity))
+	mux.HandleFunc("PUT /api/admin/activities/{id}", api.adminOnly(api.saveAdminActivity))
+	mux.HandleFunc("POST /api/admin/mentors", api.adminOnly(api.saveAdminMentor))
+	mux.HandleFunc("PUT /api/admin/mentors/{id}", api.adminOnly(api.saveAdminMentor))
+	mux.HandleFunc("DELETE /api/admin/mentors/{id}", api.adminOnly(api.removeAdminMentor))
 	return mux
 }
 
@@ -92,9 +103,10 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	progress := s.store.Snapshot(user)
-	items := make([]listing, 0, len(s.catalog.Activities))
+	catalog := s.currentCatalog()
+	items := make([]listing, 0, len(catalog.Activities))
 	now := s.now()
-	for _, item := range s.catalog.Activities {
+	for _, item := range catalog.Activities {
 		items = append(items, listing{
 			Activity: item, Progress: progress[item.ID],
 			RegistrationOpen: s.registrationOpen(item, now),
@@ -113,7 +125,8 @@ func (s *server) markAttendance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) writeProgress(w http.ResponseWriter, r *http.Request, checkingIn bool) {
-	user, err := s.userID(r)
+	identity, err := s.requestUser(r)
+	user := identity.ID
 	if err != nil {
 		fail(w, http.StatusUnauthorized, "Сеанс истёк. Закройте приложение и откройте его снова в Telegram.")
 		return
@@ -122,9 +135,23 @@ func (s *server) writeProgress(w http.ResponseWriter, r *http.Request, checkingI
 		fail(w, http.StatusUnauthorized, "Откройте мини-приложение через Telegram.")
 		return
 	}
-	item, found := s.catalog.Get(r.PathValue("id"))
+	item, found := s.currentCatalog().Get(r.PathValue("id"))
 	if !found {
 		fail(w, http.StatusNotFound, "Активность не найдена.")
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		err := s.store.CancelRegistration(user, item.ID)
+		switch {
+		case errors.Is(err, activity.ErrAlreadyCheckedIn):
+			fail(w, http.StatusConflict, "Запись нельзя отменить после подтверждения посещения.")
+		case err != nil:
+			slog.Error("cancel registration", "error", err)
+			fail(w, http.StatusInternalServerError, "Не удалось отменить запись. Попробуйте ещё раз.")
+		default:
+			reply(w, http.StatusOK, activity.Progress{})
+		}
 		return
 	}
 
@@ -140,7 +167,7 @@ func (s *server) writeProgress(w http.ResponseWriter, r *http.Request, checkingI
 			return
 		}
 		if !s.checkInOpen(item, now) {
-			fail(w, http.StatusConflict, "Чекин открыт с 30 минут до начала и до окончания активности.")
+			fail(w, http.StatusConflict, "Чекин открыт за 30 минут до начала и в течение 90 минут после него.")
 			return
 		}
 		var payload struct {
@@ -162,7 +189,9 @@ func (s *server) writeProgress(w http.ResponseWriter, r *http.Request, checkingI
 		return
 	}
 
-	progress, err = s.store.Record(user, item.ID, now, checkingIn)
+	progress, err = s.store.Record(user, item.ID, now, checkingIn, activity.RegistrantIdentity{
+		Name: identity.DisplayName(), Username: identity.Username,
+	})
 	if errors.Is(err, activity.ErrRegistrationRequired) {
 		fail(w, http.StatusConflict, "Сначала запишитесь на активность.")
 		return
@@ -176,11 +205,11 @@ func (s *server) writeProgress(w http.ResponseWriter, r *http.Request, checkingI
 }
 
 func (s *server) registrationOpen(item activity.Activity, now time.Time) bool {
-	return s.config.Demo || now.Before(item.EndsAt)
+	return s.config.Demo || item.Provisional || now.Before(item.RegistrationClosesAt())
 }
 
 func (s *server) checkInOpen(item activity.Activity, now time.Time) bool {
-	return s.config.Demo || (!now.Before(item.StartsAt.Add(-30*time.Minute)) && now.Before(item.EndsAt))
+	return !item.Provisional && (s.config.Demo || (!now.Before(item.StartsAt.Add(-30*time.Minute)) && now.Before(item.RegistrationClosesAt())))
 }
 
 func (s *server) userID(r *http.Request) (int64, error) {
