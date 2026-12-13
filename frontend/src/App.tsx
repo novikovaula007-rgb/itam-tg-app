@@ -1,103 +1,69 @@
+import { useLocale } from './Locale'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { request } from './api'
-import type { Config, Listing, Progress } from './api'
-import { CatalogSearch } from './CatalogSearch'
-import type { CatalogFilter } from './CatalogSearch'
-import { ActivityDetail, Cards, ExternalLink, itamURL, Services } from './components'
-import { Notifications } from './Notifications'
+import type { Config, Listing, ProfileResponse, Progress } from './api'
+import { ActivityDetail, Cards, itamURL } from './components'
 import { Profile } from './Profile'
+import { ProfileWelcome } from './ProfileWelcome'
+import { TelegramAvatar } from './Avatar'
+import { PeopleDirectory } from './PeopleDirectory'
 import { openedProfile, PublicProfile } from './PublicProfile'
-import { recommendationFeed, Recommendations } from './Recommendations'
-import { SupportChat } from './SupportChat'
+import { Mentors } from './Mentors'
+import { ActivitySection } from './ActivitySection'
+import { Home } from './Home'
+import { Admin, adminPage } from './Admin'
+import { AdminMentorRequests } from './AdminMentorRequests'
+import { ServiceSection } from './ServiceSection'
 import { authHeaders, launchTarget, readQR, scanQR } from './telegram'
 import type { QRTarget } from './telegram'
 
-type TabId = 'catalog' | 'recommendations' | 'support' | 'mine' | 'profile'
-
-function TabIcon({ id }: { id: TabId }) {
-  if (id === 'catalog') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="8" height="7" rx="2.2" />
-        <rect x="13" y="4" width="8" height="7" rx="2.2" />
-        <rect x="3" y="13" width="8" height="7" rx="2.2" />
-        <rect x="13" y="13" width="8" height="7" rx="2.2" />
-      </svg>
-    )
-  }
-  if (id === 'recommendations') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z" />
-        <circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none" />
-      </svg>
-    )
-  }
-  if (id === 'support') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5c-1.3 0-2.6-.3-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />
-        <path d="M9 11.5h.01M12.5 11.5h.01M16 11.5h.01" />
-      </svg>
-    )
-  }
-  if (id === 'mine') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="4" />
-        <path d="M8.5 12.2l2.3 2.3 4.8-5" />
-      </svg>
-    )
-  }
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="8.2" r="3.8" />
-      <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5" />
-    </svg>
-  )
-}
-
-const tabs: { id: TabId; label: string }[] = [
-  { id: 'catalog', label: 'Каталог' },
-  { id: 'recommendations', label: 'Лента' },
-  { id: 'support', label: 'ИИ-чат' },
-  { id: 'mine', label: 'Мои записи' },
-  { id: 'profile', label: 'Профиль' },
-]
+const tabs = [
+  { id: 'events', label: 'События', icon: 'M8 3v4m8-4v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z' },
+  { id: 'courses', label: 'Курсы', icon: 'M12 6v15m0-15C9 3 6 3.5 3 4v15c3-.5 6-1 9 2 3-3 6-2.5 9-2V4c-3-.5-6-1-9 2Z' },
+  { id: 'mentors', label: 'Менторы', icon: 'M2 9l10-5 10 5-10 5-10-5Zm4 2v6a10 10 0 0 0 12 0v-6m4-2v7' },
+  { id: 'people', label: 'Люди', icon: 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20a7 6 0 0 1 14 0m0-16a4 4 0 0 1 0 8m2 2a6 6 0 0 1 4 6' },
+  { id: 'services', label: 'Сервисы ITAM', icon: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z' },
+] as const
 
 function currentPage() {
   const page = location.hash.slice(1)
+  if (page === 'home' || page === 'catalog') return 'home'
+  if (page === 'recommendations' || page === 'recommendations/events') return 'events'
+  if (page === 'recommendations/courses') return 'courses'
+  if (page === 'recommendations/mentors') return 'mentors'
+  if (page === 'recommendations/people') return 'people'
   if (
-    page === 'notifications' ||
-    page === 'services' ||
-    page === 'support' ||
+    adminPage(page) || page === 'mine' || page === 'profile' || page === 'profile/visits' || page === 'mentors/requests' || page === 'mentors/incoming' ||
     tabs.some((tab) => tab.id === page) ||
-    page.startsWith('activity/') ||
-    recommendationFeed(page) ||
+    page.startsWith('activity/') || page.startsWith('services/') ||
     openedProfile(page)
   ) {
     return page
   }
-  const target = 'person/' + (new URLSearchParams(location.search).get('itam_person') || '')
+  const params = new URLSearchParams(location.search)
+  const target = 'person/' + (params.get('itam_person') || '')
   if (openedProfile(target)) return target
+  const activityID = params.get('itam_activity') || ''
+  if (/^[a-z0-9][a-z0-9-]{0,29}$/.test(activityID)) return 'activity/' + activityID
   const activity = launchTarget()
-  return activity ? 'activity/' + activity.id : 'support'
+  return activity ? 'activity/' + activity.id : 'home'
 }
 
 export default function App() {
+  const { t } = useLocale()
   const [qr, setQR] = useState<QRTarget | null>(launchTarget)
   const [page, setPage] = useState(currentPage)
   const [config, setConfig] = useState<Config | null>(null)
   const [items, setItems] = useState<Listing[] | null>(null)
   const [loadError, setLoadError] = useState('')
-  const [unread, setUnread] = useState(0)
   const [retry, setRetry] = useState(0)
-  const [query, setQuery] = useState('')
-  const [kind, setKind] = useState<CatalogFilter>('all')
+  const [adminAllowed, setAdminAllowed] = useState<boolean | null>(null)
+  const [welcome, setWelcome] = useState<{ initiallyPublic: boolean } | null>(null)
   const [manualOpen, setManualOpen] = useState(false)
   const [manual, setManual] = useState('')
   const [qrError, setQRError] = useState('')
+  const progressVersion = useRef(0)
   const manualInput = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
 
@@ -124,34 +90,25 @@ export default function App() {
   }, [config, retry])
 
   const headers = useMemo(() => (config ? authHeaders(config.demo) : null), [config])
-  const viewingNotifications = page === 'notifications'
+  useEffect(() => {
+    if (!headers?.has('Authorization')) return
+    const controller = new AbortController()
+    request<{ allowed: boolean }>('/admin/access', { headers, signal: controller.signal }).then(({ allowed }) => {
+      if (!controller.signal.aborted) setAdminAllowed(allowed)
+    }, () => {
+      if (!controller.signal.aborted) setAdminAllowed(false)
+    })
+    return () => controller.abort()
+  }, [headers])
 
   useEffect(() => {
-    if (viewingNotifications || !headers || (!headers.has('Authorization') && !headers.has('X-Demo-User'))) return
-    const requestHeaders = headers
+    if (!headers?.has('Authorization')) return
     const controller = new AbortController()
-    let lastRequest = 0
-    async function refreshUnread() {
-      const currentRequest = ++lastRequest
-      try {
-        const result = await request<{ unread: number }>('/notifications?summary=1', {
-          headers: requestHeaders,
-          signal: controller.signal,
-        })
-        if (!controller.signal.aborted && lastRequest === currentRequest) setUnread(result.unread)
-      } catch {
-        // The inbox shows errors when opened.
-      }
-    }
-    void refreshUnread()
-    const timer = window.setInterval(() => void refreshUnread(), 15000)
-    window.addEventListener('focus', refreshUnread)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-      window.removeEventListener('focus', refreshUnread)
-    }
-  }, [headers, viewingNotifications])
+    void request<ProfileResponse>('/profile', { method: 'PATCH', headers, signal: controller.signal }).then(({ needsOnboarding, profile }) => {
+      if (!controller.signal.aborted && needsOnboarding) setWelcome({ initiallyPublic: profile?.discoverable ?? false })
+    }, () => undefined)
+    return () => controller.abort()
+  }, [headers])
 
   useEffect(() => {
     if (!headers) return
@@ -161,22 +118,19 @@ export default function App() {
 
     async function refresh() {
       const currentRequest = ++lastRequest
+      const currentProgress = progressVersion.current
       try {
         const updated = await request<Listing[]>('/activities', {
           headers: requestHeaders,
           signal: controller.signal,
         })
-        if (controller.signal.aborted || currentRequest !== lastRequest) return
-        setItems((previous) => {
-          const known = new Map(previous?.map(({ activity, progress }) => [activity.id, progress]))
-          return updated.map((item) => {
-            const progress = known.get(item.activity.id)
-            return progress ? { ...item, progress: { ...progress, ...item.progress } } : item
-          })
-        })
+        if (controller.signal.aborted || currentRequest !== lastRequest || progressVersion.current !== currentProgress) return
+        setItems(updated)
         setLoadError('')
       } catch (issue) {
-        if (!controller.signal.aborted && currentRequest === lastRequest) setLoadError((issue as Error).message)
+        if (!controller.signal.aborted && currentRequest === lastRequest && progressVersion.current === currentProgress) {
+          setLoadError((issue as Error).message)
+        }
       }
     }
 
@@ -201,12 +155,12 @@ export default function App() {
     const target = readQR(value)
     if (!target) {
       setManualOpen(true)
-      setQRError('Код не распознан. Попросите организатора показать QR-код ITAM.')
+      setQRError(t("Код не распознан. Попросите организатора показать QR-код ITAM."))
       return
     }
     if (items && !items.some(({ activity }) => activity.id === target.id)) {
       setManualOpen(true)
-      setQRError('Этой активности нет в каталоге.')
+      setQRError(t("Этой активности нет в каталоге."))
       return
     }
     setQR(target)
@@ -219,7 +173,7 @@ export default function App() {
 
   function openScanner() {
     setQRError('')
-    if (!scanQR(showQR)) setManualOpen(true)
+    if (!scanQR(showQR, t("Наведите камеру на QR-код организатора"))) setManualOpen(true)
   }
 
   function submitQR(event: FormEvent<HTMLFormElement>) {
@@ -228,27 +182,32 @@ export default function App() {
   }
 
   function updateProgress(id: string, progress: Progress) {
+    progressVersion.current += 1
+    setLoadError('')
     setItems(
       (previous) =>
         previous?.map((item) =>
-          item.activity.id === id ? { ...item, progress: { ...item.progress, ...progress } } : item
+          item.activity.id === id ? { ...item, progress } : item
         ) ?? null
     )
   }
 
   const detailID = page.startsWith('activity/') ? page.slice('activity/'.length) : null
-  const feed = recommendationFeed(page)
   const person = openedProfile(page)
-  const activeTab =
-    detailID !== null || person?.origin === 'search'
-      ? 'catalog'
-      : person?.origin === 'notifications'
-        ? 'notifications'
-        : feed || person
-          ? 'recommendations'
-          : page
   const detail = items?.find(({ activity }) => activity.id === detailID)
   const myItems = items?.filter(({ progress }) => progress.registeredAt)
+  const profilePage = page === 'profile' || page === 'profile/visits'
+  const admin = adminPage(page)
+  const peoplePage = page === 'people'
+  const mentorsPage = page === 'mentors' || page.startsWith('mentors/')
+  const servicesPage = page === 'services' || page.startsWith('services/')
+  const activityKind = page === 'events' ? 'event' : page === 'courses' ? 'course' : null
+  const signedIn = Boolean(headers?.has('Authorization') || headers?.has('X-Demo-User'))
+  const activeTab = detailID !== null ? (detail?.activity.kind === 'course' ? 'courses' : 'events')
+    : person ? (person.origin === 'mentors' ? 'mentors' : 'people')
+    : mentorsPage ? 'mentors'
+    : profilePage || page === 'mine' || admin ? 'profile'
+    : servicesPage ? 'services' : page
   const mentorshipURL = config?.mentorshipUrl || itamURL
 
   function retryLoad() {
@@ -256,72 +215,57 @@ export default function App() {
     setRetry((n) => n + 1)
   }
 
-  function navigation(className: string) {
+  function navigation(placement: 'desktop' | 'mobile') {
     return (
-      <nav className={className} aria-label="Основная навигация">
+      <nav className={'nav nav-' + placement} aria-label={t("Основная навигация")}>
         {tabs.map((tab) => (
-          <a key={tab.id} href={'#' + tab.id} className={tab.id === 'support' ? 'nav-support' : undefined} aria-current={activeTab === tab.id ? 'page' : undefined}>
-            <span className="soft-icon" aria-hidden="true">
-              <TabIcon id={tab.id} />
-            </span>
-            <span>{tab.label}</span>
+          <a key={tab.id} href={'#' + tab.id} aria-current={activeTab === tab.id ? 'page' : undefined}>
+            <span className="soft-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={tab.icon} /></svg></span>
+            <span>{t(placement === 'mobile' && tab.id === 'services' ? 'Сервис' : tab.label)}</span>
           </a>
         ))}
       </nav>
     )
   }
 
+  if (welcome && headers) {
+    return <main className="layout"><ProfileWelcome headers={headers} initiallyPublic={welcome.initiallyPublic}
+      onComplete={() => setWelcome(null)} /></main>
+  }
+
   return (
     <>
       <header className="topbar">
         <div className="layout flex items-center justify-between gap-4 py-3">
-          <a href="#catalog" className="brand" aria-label="ITAM — каталог">
-            <span className="brand-sign">IT</span>
-            <strong>ITAM</strong>
+          <a className="header-home" href="#home" aria-current={page === 'home' ? 'page' : undefined}>
+            {t("Главная")}
           </a>
-          {navigation('nav nav-desktop')}
+          {navigation('desktop')}
           <div className="flex shrink-0 items-center gap-2">
-            <a
-              className="top-link services-link"
-              href="#services"
-              aria-current={activeTab === 'services' ? 'page' : undefined}
-            >
-              Сервисы
+            <button type="button" className="header-checkin" onClick={openScanner}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <path d="M14 14h3v3h-3zm7 0h-1m1 4v3m-7 0h3v-1" />
+              </svg>{t("Чекин")}</button>
+            <a className="header-profile" href="#profile" aria-label={t("Открыть профиль")}
+              aria-current={activeTab === 'profile' ? 'page' : undefined}>
+              <TelegramAvatar className="header-avatar" />
             </a>
-            <a
-              className="notifications-link"
-              href="#notifications"
-              aria-current={activeTab === 'notifications' ? 'page' : undefined}
-              aria-label={unread ? `Уведомления, непрочитанных: ${unread}` : 'Уведомления'}
-              title="Уведомления"
-            >
-              <span className="notifications-icon" aria-hidden="true" />
-              <span className="notifications-label">Уведомления</span>
-              {unread > 0 && (
-                <span className="notifications-count" aria-hidden="true">
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
-            </a>
-            <ExternalLink className="top-link" url={itamURL}>
-              <span className="sr-only min-[900px]:not-sr-only">Сайт ITAM&nbsp;</span>↗
-            </ExternalLink>
           </div>
         </div>
       </header>
 
-      <main ref={main} tabIndex={-1} className="layout main-content space-y-6 sm:space-y-8">
-        {config?.demo && <p className="demo-label">Деморежим · пробные активности</p>}
+      <main ref={main} tabIndex={-1} className={'layout main-content space-y-6 sm:space-y-8' + (page === 'home' ? ' main-content-home' : '')}>
+        {config?.demo && <p className="demo-label">{t("Деморежим")}</p>}
 
         {manualOpen && (
           <form className="card manual-panel space-y-3 p-5" onSubmit={submitQR}>
             <div className="flex items-center justify-between gap-3">
-              <label htmlFor="manual-qr" className="field-label" style={{ marginBottom: 0 }}>
-                Код или ссылка от организатора
-              </label>
-              <button type="button" className="text-link" onClick={() => setManualOpen(false)}>
-                Закрыть
-              </button>
+              <label htmlFor="manual-qr" className="field-label" style={{ marginBottom: 0 }}>{t("Код или ссылка от организатора")}</label>
+              <button type="button" className="text-link" onClick={() => setManualOpen(false)}>{t("Закрыть")}</button>
             </div>
             <div className="flex flex-wrap gap-2">
               <input
@@ -335,9 +279,7 @@ export default function App() {
                 maxLength={512}
                 required
               />
-              <button type="submit" className="button primary">
-                Открыть карточку
-              </button>
+              <button type="submit" className="button primary">{t("Открыть карточку")}</button>
             </div>
             {qrError && (
               <p role="alert" className="error">
@@ -347,140 +289,81 @@ export default function App() {
           </form>
         )}
 
-        {page !== 'services' &&
-          (!(page === 'profile' || page === 'support' || feed || person || viewingNotifications) || !headers) &&
+        {!servicesPage &&
+          (!(profilePage || mentorsPage || peoplePage || person) || !headers) &&
           loadError && (
             <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 p-5">
-              <p className="error">{loadError}</p>
-              <button type="button" className="button secondary" onClick={retryLoad}>
-                Повторить
-              </button>
+              <p className="error">{t(loadError)}</p>
+              <button type="button" className="button secondary" onClick={retryLoad}>{t("Повторить")}</button>
             </div>
           )}
 
-        {page === 'catalog' && (
-          <>
-            <section className="hero">
-              <div className="relative space-y-4 sm:space-y-5">
-                <h1>
-                  Активности <span>ITAM</span>
-                </h1>
-                <p>Выберите мероприятие или курс. Запишитесь и подтвердите участие по QR-коду на месте.</p>
-                <button type="button" className="button primary" onClick={openScanner}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M4 7V5a1 1 0 0 1 1-1h2" />
-                    <path d="M17 4h2a1 1 0 0 1 1 1v2" />
-                    <path d="M20 17v2a1 1 0 0 1-1 1h-2" />
-                    <path d="M7 20H5a1 1 0 0 1-1-1v-2" />
-                    <rect x="8" y="8" width="8" height="8" rx="1.5" />
-                  </svg>
-                  <span>Сканировать QR</span>
-                </button>
-              </div>
-            </section>
+        {page === 'home' && <Home />}
 
-            <CatalogSearch
-              items={items}
-              headers={headers}
-              loadError={loadError}
-              query={query}
-              kind={kind}
-              onQueryChange={setQuery}
-              onKindChange={setKind}
-            />
-
-            <section aria-labelledby="services-title" className="space-y-4">
-              <h2 id="services-title" className="section-title">
-                Сервисы ITAM
-              </h2>
-              <Services mentorshipURL={mentorshipURL} />
-            </section>
-          </>
-        )}
+        {activityKind && <ActivitySection key={activityKind} kind={activityKind} items={items}
+          signedIn={signedIn} loadError={loadError} onScan={openScanner} />}
 
         {page === 'mine' && (
           <section className="space-y-4">
-            <h1 className="section-title">Мои записи</h1>
+            <h1 className="section-title">{t("Мои записи")}</h1>
             {items && headers && !headers.has('Authorization') && !headers.has('X-Demo-User') ? (
-              <p className="card p-5 text-muted">Откройте мини-приложение через Telegram, чтобы увидеть свои записи.</p>
+              <p className="card p-5 text-muted">{t("Откройте мини-приложение через Telegram, чтобы увидеть свои записи.")}</p>
             ) : myItems?.length ? (
               <Cards items={myItems} />
             ) : myItems ? (
               <div className="card space-y-3 p-5">
-                <p className="text-muted">У вас пока нет записей.</p>
-                <a className="button primary" href="#catalog">
-                  Перейти в каталог
-                </a>
+                <p className="text-muted">{t("У вас пока нет записей.")}</p>
+                <a className="button primary" href="#events">{t("События")}</a>
               </div>
             ) : (
               !loadError && (
-                <p role="status" className="text-muted">
-                  Загружаем записи…
-                </p>
+                <p role="status" className="text-muted">{t("Загружаем записи…")}</p>
               )
             )}
           </section>
         )}
 
-        {page === 'services' && (
-          <section className="space-y-4">
-            <h1 className="section-title">Сервисы ITAM</h1>
-            <Services mentorshipURL={mentorshipURL} />
-          </section>
+        {servicesPage && <ServiceSection mentorshipURL={mentorshipURL} serviceID={page.split('/')[1]} />}
+
+        {admin && (
+          headers && adminAllowed === true ? (admin.tab === 'requests' ? <AdminMentorRequests headers={headers} />
+            : <Admin page={admin} headers={headers} onActivitiesChanged={retryLoad} />)
+            : ((!headers && !loadError) || (headers?.has('Authorization') && adminAllowed === null))
+              ? <p className="text-muted" role="status">Проверяем доступ…</p>
+              : <div className="card space-y-3 p-5"><p>У вас нет доступа к админке.</p><a className="text-link" href="#profile">← Профиль</a></div>
         )}
 
-        {page === 'profile' &&
+        {profilePage &&
           (headers ? (
-            <Profile headers={headers} />
+            <Profile key={page} canAdmin={adminAllowed === true} initialView={page === 'profile/visits' ? 'visits' : 'courses'}
+              headers={headers} items={items} activityError={loadError} onRetryActivities={retryLoad} />
           ) : (
             !loadError && (
-              <p className="text-muted" role="status">
-                Загружаем профиль…
-              </p>
+              <p className="text-muted" role="status">{t("Загружаем профиль…")}</p>
             )
           ))}
 
-        {page === 'support' &&
+        {mentorsPage &&
           (headers ? (
-            <SupportChat headers={headers} privacyURL={config?.supportPrivacyUrl} />
+            <Mentors key={page} view={page === 'mentors/requests' ? 'outgoing' : page === 'mentors/incoming' ? 'incoming' : 'directory'} headers={headers} />
           ) : (
             !loadError && (
-              <p className="text-muted" role="status">
-                Загружаем чат…
-              </p>
+              <p className="text-muted" role="status">{t("Загружаем менторов…")}</p>
             )
           ))}
 
-        {viewingNotifications &&
-          (headers ? (
-            <Notifications headers={headers} onUnread={setUnread} />
-          ) : (
-            !loadError && (
-              <p className="text-muted" role="status">
-                Загружаем уведомления…
-              </p>
-            )
-          ))}
-
-        {feed &&
-          (headers ? (
-            <Recommendations key={feed.id} feed={feed} headers={headers} />
-          ) : (
-            !loadError && (
-              <p className="text-muted" role="status">
-                Загружаем рекомендации…
-              </p>
-            )
-          ))}
+        {peoplePage && <section className="space-y-5">
+          <h1 className="section-title">{t("Люди")}</h1>
+          {headers ? <PeopleDirectory kind="people" headers={headers} /> :
+            !loadError && <p className="text-muted" role="status">{t("Загружаем профили…")}</p>}
+        </section>}
 
         {person &&
           (headers ? (
-            <PublicProfile key={person.ref} reference={person.ref} origin={person.origin} headers={headers} />
+            <PublicProfile key={person.ref} reference={person.ref} origin={person.origin === 'mentors' ? 'mentors' : 'people'} headers={headers} />
           ) : (
             !loadError && (
-              <p className="text-muted" role="status">
-                Загружаем профиль…
-              </p>
+              <p className="text-muted" role="status">{t("Загружаем профиль…")}</p>
             )
           ))}
 
@@ -496,21 +379,17 @@ export default function App() {
             />
           ) : items ? (
             <div className="card space-y-3 p-5">
-              <h1 className="section-title">Активность не найдена</h1>
-              <a className="text-link" href="#catalog">
-                ← Все активности
-              </a>
+              <h1 className="section-title">{t("Активность не найдена")}</h1>
+              <a className="text-link" href="#events">{t("← Все активности")}</a>
             </div>
           ) : (
             !loadError && (
-              <p role="status" className="text-muted">
-                Открываем карточку…
-              </p>
+              <p role="status" className="text-muted">{t("Открываем карточку…")}</p>
             )
           ))}
       </main>
 
-      {navigation('nav nav-mobile')}
+      {page !== 'home' && navigation('mobile')}
     </>
   )
 }

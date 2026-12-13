@@ -1,3 +1,4 @@
+import { useLocale } from './Locale'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { useState } from 'react'
 import { recordProgress } from './api'
@@ -5,60 +6,108 @@ import type { Activity, Listing, Progress } from './api'
 import { ActivityOrganizer } from './ActivityOrganizer'
 import { readQR, telegram } from './telegram'
 
-const date = new Intl.DateTimeFormat('ru-RU', {
-  timeZone: 'Europe/Moscow',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-})
-const time = new Intl.DateTimeFormat('ru-RU', {
-  timeZone: 'Europe/Moscow',
-  hour: '2-digit',
-  minute: '2-digit',
-})
+const timeZone = 'Europe/Moscow'
+const time = new Intl.DateTimeFormat('ru-RU', { timeZone, hour: '2-digit', minute: '2-digit' })
+const dates = {
+  ru: new Intl.DateTimeFormat('ru-RU', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }),
+  en: new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }),
+}
 
-function schedule(activity: Activity) {
+function schedule(activity: Activity, language: keyof typeof dates) {
+  const date = dates[language]
   const start = new Date(activity.startsAt)
-  const end = new Date(activity.endsAt)
-  const endDate = date.format(start) !== date.format(end) ? date.format(end) + ', ' : ''
-  return date.format(start) + ', ' + time.format(start) + ' — ' + endDate + time.format(end) + ' МСК'
+  return date.format(start) + ', ' + time.format(start) + (language === 'en' ? ' MSK' : ' МСК')
+}
+
+export function NextRegistration({ item, onScan }: { item: Listing; onScan: () => void }) {
+  const { language, t } = useLocale()
+  const { activity, checkInOpen } = item
+  const href = '#activity/' + activity.id
+
+  return (
+    <section className="card next-registration p-4 sm:p-5" aria-labelledby="next-registration-title">
+      <div className="min-w-0 space-y-1">
+        <h2 className="next-registration-label" id="next-registration-title">{t("Ближайшее у меня")}</h2>
+        <a className="next-registration-name" href={href}>{activity.title}</a>
+        <p className="text-sm text-muted">{schedule(activity, language)}{activity.location && ' · ' + activity.location}</p>
+      </div>
+      {checkInOpen ? <button className="button primary" type="button" onClick={onScan}>{t("Отметить посещение")}</button>
+        : <a className="button secondary" href={href}>{t("Открыть карточку")}</a>}
+    </section>
+  )
 }
 
 export function KindLabel({ activity }: { activity: Activity }) {
+  const { t } = useLocale()
   return (
     <span className={activity.kind === 'event' ? 'kind kind-event' : 'kind kind-course'}>
-      {activity.kind === 'event' ? 'Мероприятие' : 'Курс'}
+      {activity.kind === 'event' ? t("Событие") : t("Курс")}
     </span>
   )
 }
 
 function Status({ progress }: { progress: Progress }) {
-  if (progress.checkedInAt) return <span className="status">✓ Посещение отмечено</span>
-  if (progress.registeredAt) return <span className="status">✓ Вы записаны</span>
+  const { t } = useLocale()
+  if (progress.checkedInAt) return <span className="status">{t("✓ Посещение отмечено")}</span>
+  if (progress.registeredAt) return <span className="status">{t("✓ Вы записаны")}</span>
   return null
 }
 
+function ActivityArt({ kind }: { kind: Activity['kind'] }) {
+  const file = kind === 'course' ? 'courses.png' : 'events.png'
+  return <img className="activity-art" src={'/home/' + file} width="64" height="48" alt="" />
+}
+
+function courseColor(activity: Activity) {
+  if (activity.kind !== 'course') return undefined
+
+  let hash = 2166136261
+  for (const character of activity.id) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+  return (hash >>> 0) % 7
+}
+
+function EventCover({ url }: { url: string }) {
+  return <img className="activity-cover" src={url} alt="" decoding="async" />
+}
+
+function EventDay({ startsAt, language }: { startsAt: string; language: keyof typeof dates }) {
+  const date = new Date(startsAt)
+  const locale = language === 'en' ? 'en-GB' : 'ru-RU'
+  return <time className="activity-card-day" dateTime={startsAt} aria-label={dates[language].format(date)}>
+    <strong>{date.toLocaleString(locale, { day: 'numeric', timeZone })}</strong>
+    <span>{date.toLocaleString(locale, { month: 'short', timeZone }).replace(/\.$/, '')}</span>
+  </time>
+}
+
 export function Cards({ items }: { items: (Listing & { reason?: string })[] }) {
+  const { language } = useLocale()
   return (
     <div className="grid gap-3.5 md:grid-cols-2">
       {items.map(({ activity, progress, reason }) => (
-        <a key={activity.id} href={'#activity/' + activity.id} className="card group flex flex-col gap-3.5 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <KindLabel activity={activity} />
-            {activity.example && <span className="kind kind-example">Тестовый пример</span>}
-            <Status progress={progress} />
-          </div>
-          <h3 className="pr-3 text-xl font-bold tracking-tight sm:text-2xl">{activity.title}</h3>
-          {reason && <p className="text-sm font-medium text-muted">{reason}</p>}
-          <div className="mt-auto flex items-end justify-between gap-2 pt-1">
-            <div className="space-y-1 text-sm text-muted">
-              <p>{schedule(activity)}</p>
-              <p>{activity.location}</p>
+        <a key={activity.id} href={'#activity/' + activity.id}
+          data-activity={activity.id} data-course-color={courseColor(activity)}
+          className={'card activity-visual activity-card activity-' + activity.kind +
+            (activity.coverUrl ? ' activity-card-covered' : '')}>
+          {activity.coverUrl && <EventCover url={activity.coverUrl} />}
+          {activity.coverUrl && <EventDay startsAt={activity.startsAt} language={language} />}
+          <div className="activity-card-copy">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <KindLabel activity={activity} />
+              <Status progress={progress} />
             </div>
-            <span className="card-arrow" aria-hidden="true">
-              ↗
-            </span>
+            <h3 className="activity-title">{activity.title}</h3>
+            {reason && <p className="text-sm font-medium text-muted">{reason}</p>}
+            <div className="space-y-1 text-sm text-muted">
+              {activity.coverUrl ? <p>{time.format(new Date(activity.startsAt))}{language === 'en' ? ' MSK' : ' МСК'}
+                {activity.location && ' · ' + activity.location}</p> : <>
+                <p>{schedule(activity, language)}</p>
+                {activity.location && <p>{activity.location}</p>}
+              </>}
+            </div>
+            {activity.coverUrl && activity.description && <p className="activity-card-summary">{activity.description}</p>}
           </div>
+          {!activity.coverUrl && <ActivityArt kind={activity.kind} />}
+          <span className="poster-arrow" aria-hidden="true">↗</span>
         </a>
       ))}
     </div>
@@ -66,9 +115,10 @@ export function Cards({ items }: { items: (Listing & { reason?: string })[] }) {
 }
 
 function handleExternal(event: MouseEvent<HTMLAnchorElement>, url: string) {
-  if (!telegram?.initData || !telegram.openLink || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-    return
-  telegram.openLink(url)
+  if (!telegram?.initData || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  const open = url.startsWith('https://t.me/') && telegram.openTelegramLink ? telegram.openTelegramLink : telegram.openLink
+  if (!open) return
+  open.call(telegram, url)
   event.preventDefault()
 }
 
@@ -90,27 +140,6 @@ export function ExternalLink({
   )
 }
 
-export function Services({ mentorshipURL }: { mentorshipURL: string }) {
-  return (
-    <div className="grid gap-3.5 sm:grid-cols-2">
-      <article className="card flex flex-col items-start gap-3 p-5 sm:p-6">
-        <h3 className="text-xl font-bold">Менторская программа</h3>
-        <p className="grow text-sm text-muted">Найдите наставника и обсудите свой учебный или карьерный план.</p>
-        <ExternalLink className="text-link" url={mentorshipURL}>
-          {mentorshipURL === itamURL ? 'Узнать на сайте ITAM' : 'Открыть программу'} ↗
-        </ExternalLink>
-      </article>
-      <article className="card flex flex-col items-start gap-3 p-5 sm:p-6">
-        <h3 className="text-xl font-bold">Клубы и сообщества</h3>
-        <p className="grow text-sm text-muted">Посмотрите, какие клубы и другие инициативы есть в ITAM.</p>
-        <ExternalLink className="text-link" url={itamURL}>
-          Открыть сайт ITAM ↗
-        </ExternalLink>
-      </article>
-    </div>
-  )
-}
-
 interface DetailProps {
   item: Listing
   headers: Headers
@@ -120,14 +149,15 @@ interface DetailProps {
 }
 
 export function ActivityDetail({ item, headers, code, onScan, onProgress }: DetailProps) {
+  const { language, t } = useLocale()
   const { activity, progress, registrationOpen, checkInOpen } = item
   const canRegister = headers.has('Authorization') || headers.has('X-Demo-User')
   const [input, setInput] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [pending, setPending] = useState<Parameters<typeof recordProgress>[1] | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
-  async function save(action: 'registration' | 'checkin', value?: string) {
+  async function save(action: NonNullable<typeof pending>, value?: string) {
     if (pending) return
     setError('')
     setNotice('')
@@ -135,20 +165,20 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
     if (action === 'checkin') {
       const target = readQR(value || '')
       if (!target?.code || target.id !== activity.id) {
-        setError('Введите актуальный код этой активности или отсканируйте её QR-код.')
+        setError(t("Введите актуальный код этой активности или отсканируйте её QR-код."))
         return
       }
       checkInCode = target.code
     }
-    setPending(true)
+    setPending(action)
     try {
       const updated = await recordProgress(activity.id, action, headers, checkInCode)
-      setNotice(action === 'registration' ? 'Запись подтверждена.' : 'Посещение подтверждено.')
       onProgress(activity.id, updated)
+      if (action === 'cancel') setNotice('Запись отменена.')
     } catch (issue) {
       setError((issue as Error).message)
     } finally {
-      setPending(false)
+      setPending(null)
     }
   }
 
@@ -159,69 +189,78 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
 
   return (
     <section className="mx-auto max-w-2xl">
-      <a className="text-link mb-4 inline-flex" href="#catalog">
-        ← Все активности
-      </a>
+      <a className="text-link mb-4 inline-flex" href={activity.kind === 'course' ? '#courses' : '#events'}>← {t(activity.kind === 'course' ? "Курсы" : "События")}</a>
       <article className="card space-y-5 p-5 sm:p-8">
-        <div className="flex flex-wrap gap-2">
-          <KindLabel activity={activity} />
-          {activity.example && <span className="kind kind-example">Тестовый пример</span>}
-          <Status progress={progress} />
+        <div data-activity={activity.id} data-course-color={courseColor(activity)}
+          className={'activity-visual activity-hero activity-' + activity.kind +
+            (activity.coverUrl ? ' activity-hero-covered' : '')}>
+          {activity.coverUrl && <EventCover url={activity.coverUrl} />}
+          <div className="min-w-0 space-y-2.5">
+            <KindLabel activity={activity} />
+            <h1 className="activity-title">{activity.title}</h1>
+          </div>
+          {!activity.coverUrl && <ActivityArt kind={activity.kind} />}
         </div>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{activity.title}</h1>
-        <dl className="detail-meta grid gap-3 p-4 sm:grid-cols-2">
-          <div>
-            <dt>Когда</dt>
-            <dd>{schedule(activity)}</dd>
-          </div>
-          <div>
-            <dt>Где</dt>
-            <dd>{activity.location}</dd>
-          </div>
-        </dl>
-        <p className="whitespace-pre-line leading-relaxed text-muted">{activity.description}</p>
-        <div className="action-area space-y-3">
+        <div className={progress.registeredAt ? "activity-confirmation" : undefined}>
           {progress.registeredAt && (
-            <p className="text-sm text-muted">
-              Запись подтверждена · {date.format(new Date(progress.registeredAt))},{' '}
-              {time.format(new Date(progress.registeredAt))} МСК
+            <p className="activity-confirmation-title" role="status">
+              {t(progress.checkedInAt ? '✓ Посещение отмечено' : '✓ Вы записаны')}
             </p>
           )}
+          <dl className="detail-meta grid gap-3 p-4 sm:grid-cols-2">
+            <div>
+              <dt>{t("Начало")}</dt>
+              <dd>{schedule(activity, language)}</dd>
+            </div>
+            {activity.location && <div>
+              <dt>{t("Где")}</dt>
+              <dd>{activity.location}</dd>
+            </div>}
+          </dl>
           {progress.checkedInAt && (
-            <p className="text-sm text-muted">
-              Посещение подтверждено · {date.format(new Date(progress.checkedInAt))},{' '}
-              {time.format(new Date(progress.checkedInAt))} МСК
-            </p>
+            <div className="activity-confirmation-history">
+              <p className="text-sm text-muted">{t("Посещение подтверждено ·")}{" "}{dates[language].format(new Date(progress.checkedInAt))},{' '}
+                {time.format(new Date(progress.checkedInAt))} {language === "en" ? "MSK" : "МСК"}
+              </p>
+              <a className="text-link" href="#profile/visits">{t("Посмотреть историю")}</a>
+            </div>
           )}
-
+        </div>
+        {activity.description && <p className="whitespace-pre-line leading-relaxed text-muted">{activity.description}</p>}
+        {!progress.checkedInAt && <div className="action-area space-y-3">
           {!progress.registeredAt &&
             (registrationOpen ? (
-              canRegister ? (
+              canRegister ? <>
                 <button
                   type="button"
                   className="button primary"
-                  disabled={pending}
+                  disabled={pending !== null}
                   onClick={() => void save('registration')}
                 >
-                  {pending ? 'Записываем…' : 'Записаться'}
+                  {pending === 'registration' ? t("Записываемся…") : t("Записаться")}
                 </button>
-              ) : (
-                <p className="text-muted">Откройте мини-приложение через Telegram, чтобы записаться.</p>
+                <p className="text-sm text-muted">{t("Администратор увидит ваше имя и Telegram-ник в списке записавшихся.")}</p>
+              </> : (
+                <p className="text-muted">{t("Откройте мини-приложение через Telegram, чтобы записаться.")}</p>
               )
             ) : (
-              <p className="text-muted">Регистрация завершена.</p>
+              <p className="text-muted">{t("Регистрация завершена.")}</p>
             ))}
 
-          {progress.registeredAt &&
-            !progress.checkedInAt &&
+          {progress.registeredAt && canRegister && (
+            <button type="button" className="button secondary" disabled={pending !== null}
+              onClick={() => void save('cancel')}>
+              {t(pending === 'cancel' ? "Отменяем запись…" : "Отменить запись")}
+            </button>
+          )}
+
+          {progress.registeredAt && !activity.provisional &&
             (checkInOpen ? (
               <form onSubmit={submitCode} className="space-y-3">
-                <h2 className="text-lg font-bold">Отметить посещение</h2>
+                <h2 className="text-lg font-bold">{t("Отметить посещение")}</h2>
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-[13rem] flex-1">
-                    <label className="field-label" htmlFor="checkin-code">
-                      Код организатора
-                    </label>
+                    <label className="field-label" htmlFor="checkin-code">{t("Код организатора")}</label>
                     <input
                       className="field w-full"
                       id="checkin-code"
@@ -230,30 +269,28 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
                       value={input ?? code ?? ''}
                       onChange={(event) => setInput(event.target.value)}
                       maxLength={512}
-                      placeholder="Вставьте код или ссылку"
+                      placeholder={t("Вставьте код или ссылку")}
                     />
                   </div>
                   <button type="button" className="button secondary" onClick={onScan}>
-                    Сканировать QR
+                    {t("Сканировать QR")}
                   </button>
                 </div>
-                <button type="submit" className="button primary" disabled={pending || !(input?.trim() ?? code)}>
-                  {pending ? 'Подтверждаем…' : 'Подтвердить посещение'}
+                <button type="submit" className="button primary" disabled={pending !== null || !(input?.trim() ?? code)}>
+                  {pending === 'checkin' ? t("Подтверждаем…") : t("Подтвердить посещение")}
                 </button>
               </form>
             ) : (
-              <p className="text-muted">Чекин открыт с 30 минут до начала и до окончания активности.</p>
+              <p className="text-muted">{t("Чекин открыт за 30 минут до начала и в течение 90 минут после него.")}</p>
             ))}
 
-          <div aria-live="polite" className="sr-only">
-            {notice}
-          </div>
+          {notice && <p className="text-sm text-muted" role="status">{t(notice)}</p>}
           {error && (
             <p role="alert" className="error">
-              {error}
+              {t(error)}
             </p>
           )}
-        </div>
+        </div>}
       </article>
       <ActivityOrganizer activityId={activity.id} headers={headers} />
     </section>

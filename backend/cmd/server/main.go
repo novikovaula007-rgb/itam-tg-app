@@ -10,15 +10,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"itatmisis-bot-extended/backend/internal/activity"
 	"itatmisis-bot-extended/backend/internal/checkin"
 	"itatmisis-bot-extended/backend/internal/httpapi"
-	"itatmisis-bot-extended/backend/internal/notification"
 	"itatmisis-bot-extended/backend/internal/profile"
-	"itatmisis-bot-extended/backend/internal/support"
 	"itatmisis-bot-extended/backend/internal/telegram"
 )
 
@@ -39,38 +39,21 @@ func run() error {
 		return errors.New("MENTORSHIP_URL must be an HTTPS URL")
 	}
 
-	var catalog activity.Catalog
+	catalogPath := "configs/activities.json"
 	switch mode {
 	case "demo":
-		catalog = activity.Demo(time.Now())
 		secret = checkin.DemoSecret
+		catalogPath = "configs/activities.example.json"
 	case "telegram":
 		if token == "" || len(secret) < 32 || secret == checkin.DemoSecret || !isHTTPS(publicURL) {
 			return errors.New("telegram mode requires TELEGRAM_BOT_TOKEN, CHECKIN_SECRET (32+ characters) and HTTPS PUBLIC_WEBAPP_URL")
 		}
-		var err error
-		catalog, err = activity.Load(env("CATALOG_FILE", "configs/activities.json"))
-		if err != nil {
-			return fmt.Errorf("load catalog: %w", err)
-		}
 	default:
 		return errors.New("APP_MODE must be demo or telegram")
 	}
-	useExamples := os.Getenv("RECOMMENDATION_EXAMPLES") == "true"
-	if useExamples {
-		var err error
-		catalog, err = activity.WithExamples(catalog, time.Now())
-		if err != nil {
-			return fmt.Errorf("add recommendation examples: %w", err)
-		}
-	}
-	supportSettings := support.Settings{
-		Provider: os.Getenv("SUPPORT_AI_PROVIDER"), Key: os.Getenv("SUPPORT_AI_KEY"), Model: os.Getenv("SUPPORT_AI_MODEL"),
-		LocalURL: os.Getenv("SUPPORT_LOCAL_AI_URL"), PrivacyURL: os.Getenv("SUPPORT_PRIVACY_URL"),
-	}
-	assistant, err := support.New(catalog, mode == "demo", supportSettings)
+	catalog, err := activity.Load(env("CATALOG_FILE", catalogPath))
 	if err != nil {
-		return err
+		return fmt.Errorf("load catalog: %w", err)
 	}
 	statePath := env("STATE_FILE", "data/"+mode+"-progress.json")
 	store, err := activity.OpenStore(statePath)
@@ -85,30 +68,42 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open profile store: %w", err)
 	}
-	inbox, err := notification.OpenStore(filepath.Join(filepath.Dir(statePath), mode+"-notifications"))
+	requests, err := httpapi.OpenMentorRequests(filepath.Join(filepath.Dir(statePath), mode+"-mentor-requests.json"))
 	if err != nil {
-		return fmt.Errorf("open notification store: %w", err)
-	}
-	supportHistory, err := support.OpenHistory(filepath.Join(filepath.Dir(statePath), mode+"-support-history"))
-	if err != nil {
-		return fmt.Errorf("open support history: %w", err)
+		return fmt.Errorf("open mentor requests: %w", err)
 	}
 	references, err := profile.NewReferences(secret)
 	if err != nil {
 		return fmt.Errorf("initialize profile references: %w", err)
 	}
+	var adminIDs []int64
+	var adminStore *httpapi.AdminStore
+	catalogSnapshot := func() activity.Catalog { return catalog }
+	if mode == "telegram" {
+		adminIDs, err = adminTelegramIDs()
+		if err != nil {
+			return err
+		}
+		adminStore, err = httpapi.OpenAdminStore(filepath.Join(filepath.Dir(statePath), "telegram-admin.json"), catalog)
+		if err != nil {
+			return fmt.Errorf("open admin data: %w", err)
+		}
+		catalogSnapshot = adminStore.Catalog
+	}
 	var bot *telegram.Bot
-	var messenger httpapi.ProfileMessenger
 	if mode == "telegram" {
 		bot = telegram.NewBot(token, publicURL)
-		messenger = bot
 	}
-	api := httpapi.New(httpapi.Config{
+	apiConfig := httpapi.Config{
 		Demo: mode == "demo", BotToken: token, CheckInSecret: secret, MentorshipURL: mentorshipURL,
-		Support: assistant, SupportPrivacyURL: supportSettings.PrivacyURL, Profiles: profiles, RecommendationExamples: useExamples,
-		SupportHistory:    supportHistory,
-		ProfileReferences: references, ProfileMessenger: messenger, Inbox: inbox, Organizers: organizers,
-	}, catalog, store)
+		Profiles:         profiles,
+		AdminTelegramIDs: adminIDs, AdminStore: adminStore,
+		ProfileReferences: references, Organizers: organizers, MentorRequests: requests,
+	}
+	if bot != nil {
+		apiConfig.SendTelegramDocument = bot.SendDocument
+	}
+	api := httpapi.New(apiConfig, catalog, store)
 	server := &http.Server{
 		Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
@@ -119,6 +114,7 @@ func run() error {
 	defer stop()
 	if bot != nil && os.Getenv("BOT_POLLING") != "false" {
 		go bot.Run(ctx)
+		go bot.RunReminders(ctx, catalogSnapshot, store)
 	}
 	go func() {
 		<-ctx.Done()
@@ -133,6 +129,24 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func adminTelegramIDs() ([]int64, error) {
+	var ids []int64
+	for _, key := range []string{"ADMIN_TELEGRAM_ID", "ADMIN_TELEGRAM_IDS"} {
+		value := strings.TrimSpace(os.Getenv(key))
+		if value == "" {
+			continue
+		}
+		for _, rawID := range strings.Split(value, ",") {
+			id, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+			if err != nil || id <= 0 {
+				return nil, fmt.Errorf("%s must contain positive numeric Telegram IDs separated by commas", key)
+			}
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 func env(key, fallback string) string {

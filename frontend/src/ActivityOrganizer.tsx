@@ -1,16 +1,16 @@
+import { useLocale } from './Locale'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { request } from './api'
 import type { OrganizerMode, OrganizerSettings } from './api'
-import { MessageForm } from './MessageForm'
 
 const modes = [
   { id: 'off', label: 'Отключить связь' },
   { id: 'contacts', label: 'Показать контакты в карточке' },
-  { id: 'messages', label: 'Принимать сообщения в Mini App' },
 ] as const
 
 export function ActivityOrganizer({ activityId, headers }: { activityId: string; headers: Headers }) {
+  const { t } = useLocale()
   const [settings, setSettings] = useState<OrganizerSettings | null>(null)
   const [mode, setMode] = useState<OrganizerMode>('off')
   const [contacts, setContacts] = useState('')
@@ -48,7 +48,7 @@ export function ActivityOrganizer({ activityId, headers }: { activityId: string;
       setSettings(result)
       setMode(result.mode)
       setContacts(result.contacts ?? '')
-      setNotice('Способ связи сохранён.')
+      setNotice(t("Способ связи сохранён."))
     } catch (issue) {
       setError((issue as Error).message)
     } finally {
@@ -59,35 +59,32 @@ export function ActivityOrganizer({ activityId, headers }: { activityId: string;
   if ((!settings || !settings.canEdit && settings.mode === 'off') && !error) return null
 
   return <section className="card mt-4 space-y-3 p-5 sm:p-8" aria-labelledby="activity-organizer-title">
-    <h2 className="text-lg font-bold" id="activity-organizer-title">Организатор</h2>
+    <h2 className="text-lg font-bold" id="activity-organizer-title">{t("Организатор")}</h2>
     {settings?.canEdit ? <form className="space-y-3" onSubmit={save}>
       <fieldset className="space-y-2" disabled={saving}>
-        <legend className="field-label">Как участники могут связаться с вами</legend>
+        <legend className="field-label">{t("Как участники могут связаться с вами")}</legend>
         {modes.map((option) => <label key={option.id} className="flex items-center gap-2 text-sm">
           <input type="radio" name="organizer-mode" checked={mode === option.id} value={option.id}
             onChange={() => { setMode(option.id); setNotice('') }} />
-          {option.label}
+          {t(option.label)}
         </label>)}
         {mode === 'contacts' && <div>
-          <label className="field-label" htmlFor="organizer-contacts">Контакты</label>
+          <label className="field-label" htmlFor="organizer-contacts">{t("Контакты")}</label>
           <textarea id="organizer-contacts" className="field w-full resize-y" rows={2} maxLength={200} required
-            value={contacts} placeholder="Например, @username или рабочая почта" aria-describedby="organizer-contacts-note"
+            value={contacts} placeholder={t("Например, @username или рабочая почта")} aria-describedby="organizer-contacts-note"
             onChange={(event) => { setContacts(event.target.value); setNotice('') }} />
-          <p className="text-sm text-muted" id="organizer-contacts-note">Эти контакты будут видны в карточке активности.</p>
+          <p className="text-sm text-muted" id="organizer-contacts-note">{t("Эти контакты будут видны в карточке активности.")}</p>
         </div>}
-        {mode === 'messages' && <p className="text-sm text-muted">Вопросы по этой активности придут во вкладку «Уведомления».</p>}
       </fieldset>
       <button type="submit" className="button primary" disabled={saving || mode === 'contacts' && !contacts.trim()}>
-        {saving ? 'Сохраняем…' : 'Сохранить способ связи'}
+        {saving ? t("Сохраняем…") : t("Сохранить способ связи")}
       </button>
-      {notice && <p className="text-sm text-muted" role="status">{notice}</p>}
-    </form> : settings?.mode === 'contacts' ? <p className="whitespace-pre-line wrap-break-word text-muted">{settings.contacts}</p>
-      : settings?.canMessage ? <MessageForm path={path + '/messages'} headers={headers} organizer />
-        : settings?.mode === 'messages' && <p className="text-sm text-muted">Откройте Mini App через Telegram, чтобы написать организатору.</p>}
-    {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="text-sm text-muted" role="status">{t(notice)}</p>}
+    </form> : settings?.mode === 'contacts' ? <p className="whitespace-pre-line wrap-break-word text-muted">{settings.contacts}</p> : null}
+    {error && <p className="error" role="alert">{t(error)}</p>}
     {error && !settings && <button type="button" className="button secondary" onClick={() => {
       setError('')
       setRetry((value) => value + 1)
-    }}>Повторить</button>}
+    }}>{t("Повторить")}</button>}
   </section>
 }

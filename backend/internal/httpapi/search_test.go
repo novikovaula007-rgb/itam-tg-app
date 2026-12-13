@@ -25,10 +25,10 @@ func TestProfileSearchFiltersAndProtectsPrivateProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, p := range map[int64]profile.Profile{
-		42: {DisplayName: "Сам пользователь", Skills: []string{"Figma"}, Discoverable: true},
-		43: {DisplayName: "Семён", Interests: []string{"Дизайн"}, Skills: []string{"Figma"}, Bio: "PRIVATE_BIO", Discoverable: true},
-		44: {DisplayName: "Рита", Skills: []string{"Figma"}, AvailableToMentor: true, Discoverable: true},
-		45: {DisplayName: "Скрытый ментор", Skills: []string{"Figma"}, AvailableToMentor: true},
+		42: {DisplayName: "Сам пользователь", Skills: []string{"Figma", "OwnOnly"}, Discoverable: true},
+		43: {DisplayName: "Семён", Interests: []string{"Дизайн"}, Skills: []string{"Figma", "Вёрстка"}, Bio: "PRIVATE_BIO", Discoverable: true},
+		44: {DisplayName: "Рита", Skills: []string{"Figma", "Прототипирование"}, AvailableToMentor: true, Discoverable: true},
+		45: {DisplayName: "Скрытый ментор", Skills: []string{"Figma", "PrivateOnly"}, AvailableToMentor: true},
 	} {
 		if err := profiles.Save(id, p); err != nil {
 			t.Fatal(err)
@@ -73,7 +73,36 @@ func TestProfileSearchFiltersAndProtectsPrivateProfiles(t *testing.T) {
 	get(endpoint+"q=Figma", "", http.StatusUnauthorized)
 	get(endpoint+"q=a", auth, http.StatusBadRequest)
 	get(endpoint+"q=Figma&kind=bad", auth, http.StatusBadRequest)
-	search("Figma", "people", "Рита", "Семён")
+	get(endpoint+"kind=people", "", http.StatusUnauthorized)
+	get(endpoint+"kind=people&q=", auth, http.StatusBadRequest)
+	directory := get(endpoint+"kind=people", auth, http.StatusOK)
+	var listed []recommendation.Person
+	if err := json.Unmarshal([]byte(directory), &listed); err != nil || len(listed) != 1 {
+		t.Fatalf("unexpected directory results: %s", directory)
+	}
+	if listed[0].DisplayName != "Семён" || listed[0].ProfileRef == "" || strings.Contains(directory, "PRIVATE_BIO") {
+		t.Fatalf("directory should only list open profiles with references: %s", directory)
+	}
+
+	search("Figma", "people", "Семён")
+	search("Рита", "people")
+	skillMatches := get(endpoint+"kind=mentors&skill=FIGMA", auth, http.StatusOK)
+	if !strings.Contains(skillMatches, "Рита") || strings.Contains(skillMatches, "Семён") || strings.Contains(skillMatches, "Скрытый ментор") {
+		t.Fatalf("unexpected mentor skill results: %s", skillMatches)
+	}
+	noMatch := get(endpoint+"kind=mentors&skill=Fig", auth, http.StatusOK)
+	if noMatch != "[]\n" {
+		t.Fatalf("skill filter must match the full tag: %s", noMatch)
+	}
+	multiSkills := get(endpoint+"kind=mentors&skill=Figma&skill=nonexistent", auth, http.StatusOK)
+	if multiSkills == "[]\n" || !strings.Contains(multiSkills, "Рита") {
+		t.Fatalf("expected a match on either skill: %s", multiSkills)
+	}
+
+	combined := endpoint + url.Values{"kind": {"mentors"}, "q": {"Семён"}, "skill": {"Figma"}}.Encode()
+	if body := get(combined, auth, http.StatusOK); body != "[]\n" {
+		t.Fatalf("name and skill must both match: %s", body)
+	}
 	search("дизайн figma", "people", "Семён")
 	search("PRIVATE_BIO", "people")
 	mentor := search("FIGMA", "mentors", "Рита")[0]
@@ -84,8 +113,18 @@ func TestProfileSearchFiltersAndProtectsPrivateProfiles(t *testing.T) {
 	if body := get("/api/profiles/"+person.ProfileRef, auth, http.StatusOK); !strings.Contains(body, "Семён") {
 		t.Fatalf("search result cannot open the profile: %s", body)
 	}
+	const skillsPath = "/api/search/profiles/skills?kind="
+	get(skillsPath+"people", "", http.StatusUnauthorized)
+	get(skillsPath+"other", auth, http.StatusBadRequest)
+	if body := get(skillsPath+"people", auth, http.StatusOK); body != "[\"Figma\",\"Вёрстка\"]\n" {
+		t.Fatalf("unexpected skills in people picker: %s", body)
+	}
+	if body := get(skillsPath+"mentors", auth, http.StatusOK); body != "[\"Figma\",\"Go\",\"Python\",\"Прототипирование\"]\n" {
+		t.Fatalf("unexpected skills in mentor picker: %s", body)
+	}
+
 	search("Старк", "people")
-	s.config.RecommendationExamples = true
-	search("Старк", "people", "Тони Старк")
-	search("Старк", "mentors")
+	search("Никс голанг", "mentors", "Александр Никс")
+	search("Шубкин питон", "mentors", "Александр Шубкин")
+	search("Никс", "people")
 }

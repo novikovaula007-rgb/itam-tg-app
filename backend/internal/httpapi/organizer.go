@@ -8,13 +8,11 @@ import (
 	"net/http"
 
 	"itatmisis-bot-extended/backend/internal/activity"
-	"itatmisis-bot-extended/backend/internal/notification"
 )
 
 type organizerResponse struct {
 	activity.OrganizerSettings
-	CanEdit    bool `json:"canEdit"`
-	CanMessage bool `json:"canMessage"`
+	CanEdit bool `json:"canEdit"`
 }
 
 func (s *server) organizerSettings(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +21,7 @@ func (s *server) organizerSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "Откройте мини-приложение заново через Telegram.")
 		return
 	}
-	item, found := s.catalog.Get(r.PathValue("id"))
+	item, found := s.currentCatalog().Get(r.PathValue("id"))
 	if !found {
 		fail(w, http.StatusNotFound, "Активность не найдена.")
 		return
@@ -48,6 +46,10 @@ func (s *server) organizerSettings(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "Передайте настройки связи в формате JSON.")
 			return
 		}
+		if settings.Mode == activity.OrganizerMessages {
+			fail(w, http.StatusUnprocessableEntity, "Выберите показ контактов или отключите связь.")
+			return
+		}
 		settings, err = settings.Normalize()
 		if err != nil {
 			fail(w, http.StatusUnprocessableEntity, err.Error())
@@ -62,42 +64,10 @@ func (s *server) organizerSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "Не удалось обработать настройки организатора. Попробуйте ещё раз.")
 		return
 	}
+	if settings.Mode == activity.OrganizerMessages {
+		settings = activity.OrganizerSettings{Mode: activity.OrganizerOff}
+	}
 	reply(w, http.StatusOK, organizerResponse{
 		OrganizerSettings: settings, CanEdit: canEdit,
-		CanMessage: user > 0 && !canEdit && settings.Mode == activity.OrganizerMessages && s.config.Inbox != nil,
 	})
-}
-
-func (s *server) messageOrganizer(w http.ResponseWriter, r *http.Request) {
-	sender, err := s.requestUser(r)
-	if err != nil || sender.ID == 0 {
-		fail(w, http.StatusUnauthorized, "Откройте мини-приложение заново через Telegram.")
-		return
-	}
-	item, found := s.catalog.Get(r.PathValue("id"))
-	if !found {
-		fail(w, http.StatusNotFound, "Активность не найдена.")
-		return
-	}
-	if s.config.Organizers == nil {
-		fail(w, http.StatusServiceUnavailable, "Связь с организатором временно недоступна.")
-		return
-	}
-	text, ok := readMessage(w, r)
-	if !ok {
-		return
-	}
-	settings, err := s.config.Organizers.Get(item)
-	if err != nil {
-		slog.Error("load organizer message preferences failed")
-		fail(w, http.StatusInternalServerError, "Не удалось загрузить настройки организатора.")
-		return
-	}
-	if item.OrganizerTelegramID == sender.ID || settings.Mode != activity.OrganizerMessages {
-		fail(w, http.StatusForbidden, "Организатор этой активности сейчас не принимает сообщения.")
-		return
-	}
-	s.deliverMessage(w, r, sender, item.OrganizerTelegramID, notification.Message{
-		Text: text, ActivityID: item.ID, ActivityTitle: item.Title,
-	}, false)
 }

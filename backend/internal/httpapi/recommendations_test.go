@@ -42,18 +42,29 @@ func TestRecommendationFeedsRankAndRespectVisibility(t *testing.T) {
 		}
 	}
 	for _, id := range []int64{42, 43, 45} {
-		if _, err := progress.Record(id, "hack-night", now, false); err != nil {
+		if _, err := progress.Record(id, "hack-night", now, false, activity.RegistrantIdentity{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	catalog := activity.Demo(now)
-	catalog.Activities = append(catalog.Activities, activity.Activity{
-		ID: "design-event", Kind: "event", Title: "Проекты", Description: "Встреча", Location: "Онлайн",
-		Topics: []string{"ДИЗАЙН"}, StartsAt: now.AddDate(0, 0, 20), EndsAt: now.AddDate(0, 0, 21),
-	}, activity.Activity{
-		ID: "past-course", Kind: "course", Title: "Прошлый курс", Description: "Встреча", Location: "Онлайн",
-		Topics: []string{"Дизайн"}, StartsAt: now.Add(-2 * time.Hour), EndsAt: now.Add(-time.Hour),
-	})
+	catalog, err := activity.NewCatalog([]activity.Activity{
+		{ID: "hack-night", Kind: "event", Title: "Хакатон", Description: "Встреча", Location: "Онлайн",
+			StartsAt: now.AddDate(0, 0, 2)},
+		{ID: "go-basics", Kind: "course", Title: "Основы Go", Description: "Занятие", Location: "Онлайн",
+			Topics: []string{"Go"}, StartsAt: now.AddDate(0, 0, 5)},
+		{ID: "career-meetup", Kind: "event", Title: "Карьера", Description: "Встреча", Location: "Онлайн",
+			StartsAt: now.AddDate(0, 0, 8)},
+		{ID: "design-workshop", Kind: "course", Title: "Дизайн", Description: "Занятие", Location: "Онлайн",
+			Topics: []string{"Дизайн"}, StartsAt: now.AddDate(0, 0, 10)},
+		{
+			ID: "design-event", Kind: "event", Title: "Проекты", Description: "Встреча", Location: "Онлайн",
+			Topics: []string{"ДИЗАЙН"}, StartsAt: now.AddDate(0, 0, 20),
+		}, {
+			ID: "past-course", Kind: "course", Title: "Прошлый курс", Description: "Встреча", Location: "Онлайн",
+			Topics: []string{"Дизайн"}, StartsAt: now.Add(-2 * time.Hour),
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := &server{
 		config: Config{BotToken: token, Profiles: profiles, ProfileReferences: refs}, catalog: catalog, store: progress,
 		now: func() time.Time { return now },
@@ -99,7 +110,8 @@ func TestRecommendationFeedsRankAndRespectVisibility(t *testing.T) {
 			t.Fatalf("unexpected %s feed: %s", feed, body)
 		}
 		for i, name := range names {
-			if people[i].DisplayName != name || people[i].Reason == "" || people[i].ProfileRef == "" {
+			if people[i].DisplayName != name || people[i].ProfileRef == "" ||
+				(people[i].Reason == "" && !strings.HasPrefix(people[i].ProfileRef, "mentor-")) {
 				t.Fatalf("unexpected %s ranking: %s", feed, body)
 			}
 			card := call(http.MethodGet, "/api/profiles/"+people[i].ProfileRef, viewer, "", http.StatusOK)
@@ -114,7 +126,7 @@ func TestRecommendationFeedsRankAndRespectVisibility(t *testing.T) {
 		}
 	}
 	peopleFeed("people", "Shared", "Mentor")
-	peopleFeed("mentors", "Mentor")
+	peopleFeed("mentors", "Mentor", "Александр Никс", "Александр Шубкин")
 	call(http.MethodPut, "/api/profile", testInitData(now, token, 43), `{"displayName":"Shared","discoverable":false}`, http.StatusOK)
 	peopleFeed("people", "Mentor")
 }

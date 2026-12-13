@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { LocaleProvider } from './Locale'
 import { telegram } from './telegram'
 import './styles.css'
 
@@ -8,4 +9,4 @@ if (telegram?.initData) {
   telegram.expand()
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<LocaleProvider><App /></LocaleProvider>)

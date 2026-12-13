@@ -25,7 +25,7 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 	const id = "meetup"
 	catalog, err := activity.NewCatalog([]activity.Activity{
 		{ID: id, Kind: "event", Title: "Meetup", Description: "Talks", Location: "Campus",
-			StartsAt: now.Add(10 * time.Minute), EndsAt: now.Add(time.Hour)},
+			StartsAt: now.Add(10 * time.Minute)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -43,9 +43,9 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 	body := func(code string) string { return fmt.Sprintf(`{"code":%q}`, code) }
 
 	handler := api.routes()
-	call := func(action, auth, payload string, status int) *httptest.ResponseRecorder {
+	callMethod := func(method, action, auth, payload string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		request := httptest.NewRequest(http.MethodPut, "/api/activities/"+id+"/"+action, strings.NewReader(payload))
+		request := httptest.NewRequest(method, "/api/activities/"+id+"/"+action, strings.NewReader(payload))
 		if auth != "" {
 			request.Header.Set("Authorization", "tma "+auth)
 		}
@@ -56,6 +56,11 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 			t.Fatalf("got status %d, want %d, response %s", reply.Code, status, reply.Body.String())
 		}
 		return reply
+	}
+
+	call := func(action, auth, payload string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return callMethod(http.MethodPut, action, auth, payload, status)
 	}
 
 	call("registration", "", "", http.StatusUnauthorized)
@@ -69,6 +74,26 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 	if repeat.Body.String() != original.Body.String() {
 		t.Fatal("registration retry changed the timestamp")
 	}
+	callMethod(http.MethodDelete, "registration", "", "", http.StatusUnauthorized)
+	callMethod(http.MethodDelete, "registration", other, "", http.StatusOK)
+	if got := api.store.Get(42, id); got.RegisteredAt == nil {
+		t.Fatal("cancellation affected a different user")
+	}
+	canceled := callMethod(http.MethodDelete, "registration", student, "", http.StatusOK)
+	if canceled.Body.String() != "{}\n" {
+		t.Fatalf("expected empty progress, got %s", canceled.Body)
+	}
+	callMethod(http.MethodDelete, "registration", student, "", http.StatusOK)
+	call("checkin", student, body(code), http.StatusConflict)
+	api.store, err = activity.OpenStore(stateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := api.store.Get(42, id); got.RegisteredAt != nil {
+		t.Fatal("registration returned after reopening the store")
+	}
+	call("registration", student, "", http.StatusOK)
+
 	call("checkin", student, body(code)+` {}`, http.StatusBadRequest)
 	call("checkin", student, body(checkin.Issue(secret, "other-event", now.Add(time.Minute))), http.StatusUnprocessableEntity)
 	call("checkin", student, body(checkin.Issue(secret, id, now.Add(-time.Minute))), http.StatusUnprocessableEntity)
@@ -78,6 +103,8 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 	if err := json.Unmarshal(checked.Body.Bytes(), &progress); err != nil || progress.RegisteredAt == nil || progress.CheckedInAt == nil {
 		t.Fatalf("expected registration and check-in timestamps: %s (%v)", checked.Body.String(), err)
 	}
+
+	callMethod(http.MethodDelete, "registration", student, "", http.StatusConflict)
 
 	now = now.Add(2 * time.Hour)
 	api.store, err = activity.OpenStore(stateFile)
@@ -91,6 +118,25 @@ func TestTelegramRegistrationAndCheckIn(t *testing.T) {
 	call("registration", testInitData(now, token, 43), "", http.StatusConflict)
 	if got := api.store.Get(43, id); got.RegisteredAt != nil {
 		t.Fatal("progress leaked across users")
+	}
+}
+
+func TestActivityWindowsDependOnStartTime(t *testing.T) {
+	api := &server{}
+	start := time.Date(2026, 12, 13, 15, 0, 0, 0, time.UTC)
+	item := activity.Activity{StartsAt: start}
+
+	if api.checkInOpen(item, start.Add(-30*time.Minute-time.Second)) ||
+		!api.checkInOpen(item, start.Add(-30*time.Minute)) {
+		t.Fatal("check-in must open 30 minutes before the start")
+	}
+	lastMinute := start.Add(89 * time.Minute)
+	if !api.registrationOpen(item, lastMinute) || !api.checkInOpen(item, lastMinute) {
+		t.Fatal("registration and check-in must be available before the cutoff")
+	}
+	cutoff := start.Add(90 * time.Minute)
+	if api.registrationOpen(item, cutoff) || api.checkInOpen(item, cutoff) {
+		t.Fatal("registration and check-in must close 90 minutes from the start")
 	}
 }
 

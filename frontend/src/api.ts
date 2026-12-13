@@ -6,10 +6,10 @@ export interface Activity {
   title: string
   description: string
   location: string
+  coverUrl?: string
   topics?: string[]
-  example?: boolean
+  provisional?: boolean
   startsAt: string
-  endsAt: string
 }
 
 export interface Progress {
@@ -27,88 +27,71 @@ export interface Listing {
 export interface Config {
   demo: boolean
   mentorshipUrl: string
-  supportPrivacyUrl?: string
-}
-
-export interface SupportAnswer {
-  text: string
-  links: { label: string; path: string }[]
-  ai?: boolean
-}
-
-export interface SupportTurn {
-  id: string
-  question: string
-  answer: SupportAnswer
-  createdAt: string
 }
 
 export interface UserProfile {
   displayName: string
-  bio: string
-  contacts: string
+  fullName?: string
+  about?: string
+  studyGroup?: string
   interests: string[]
   skills: string[]
   seekingMentor: boolean
   availableToMentor: boolean
   discoverable: boolean
-  shareBio: boolean
-  shareContacts: boolean
-  allowMessages: boolean
-}
-
-export interface SuggestedActivity extends Listing {
-  reason: string
 }
 
 export interface SuggestedPerson {
+  photoUrl?: string
   profileRef?: string
   displayName: string
+  studyGroup?: string
   interests: string[]
   skills: string[]
   reason?: string
-  example?: boolean
   availableToMentor?: boolean
 }
 
 export interface PublicProfileData {
+  photoUrl?: string
+  telegramUsername?: string
+  canApply?: boolean
+  mentorRequestSent?: boolean
   displayName: string
-  bio?: string
-  contacts?: string
+  studyGroup?: string
+  mentorBio?: string
+  about?: string
   interests: string[]
   skills: string[]
   availableToMentor: boolean
-  canMessage: boolean
-  example?: boolean
+}
+
+export type MentorRequestStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn'
+
+export interface MentorRequest {
+  name: string
+  profileRef?: string
+  topic: string
+  status: MentorRequestStatus
+  createdAt: string
+}
+
+export interface MentorRequests {
+  incoming: MentorRequest[]
+  outgoing: MentorRequest[]
 }
 
 export interface ProfileResponse {
   profile: UserProfile | null
+  needsOnboarding?: boolean
 }
 
-export interface InboxNotification {
-  id: string
-  senderName: string
-  text: string
-  replyRef?: string
-  activityId?: string
-  activityTitle?: string
-  createdAt: string
-  readAt?: string
-}
-
-export type OrganizerMode = 'off' | 'contacts' | 'messages'
+export type OrganizerMode = 'off' | 'contacts'
 
 export interface OrganizerSettings {
   mode: OrganizerMode
   contacts?: string
   canEdit: boolean
-  canMessage: boolean
-}
-
-export interface NotificationInbox {
-  items: InboxNotification[]
-  unread: number
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -123,11 +106,20 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return data as T
 }
 
-export function recordProgress(id: string, action: 'registration' | 'checkin', headers: Headers, code?: string) {
+export function setProfileVisibility(headers: Headers, discoverable: boolean, confirmWelcome = false) {
+  const requestHeaders = new Headers(headers)
+  requestHeaders.set('Content-Type', 'application/json')
+  return request<{ profile: UserProfile }>('/profile/visibility', {
+    method: 'PUT', headers: requestHeaders, body: JSON.stringify({ discoverable, confirmWelcome }),
+  })
+}
+
+export function recordProgress(id: string, action: 'registration' | 'checkin' | 'cancel', headers: Headers, code?: string) {
   const requestHeaders = new Headers(headers)
   if (code !== undefined) requestHeaders.set('Content-Type', 'application/json')
-  return request<Progress>('/activities/' + encodeURIComponent(id) + '/' + action, {
-    method: 'PUT', headers: requestHeaders,
+  const path = '/activities/' + encodeURIComponent(id) + '/' + (action === 'checkin' ? 'checkin' : 'registration')
+  return request<Progress>(path, {
+    method: action === 'cancel' ? 'DELETE' : 'PUT', headers: requestHeaders,
     body: code === undefined ? undefined : JSON.stringify({ code }),
   })
 }

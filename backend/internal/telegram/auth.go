@@ -18,8 +18,15 @@ var ErrInitData = errors.New("invalid or expired Telegram initData")
 var validUsername = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
 type User struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
+	ID        int64  `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Username  string `json:"username"`
+	PhotoURL  string `json:"photo_url"`
+}
+
+func (u User) DisplayName() string {
+	return strings.Join(strings.Fields(u.FirstName+" "+u.LastName), " ")
 }
 
 func Authenticate(initData, token string, now time.Time) (User, error) {
@@ -62,6 +69,10 @@ func Authenticate(initData, token string, now time.Time) (User, error) {
 	}
 	if !validUsername.MatchString(user.Username) {
 		user.Username = ""
+	}
+	photo, err := url.Parse(user.PhotoURL)
+	if err != nil || len(user.PhotoURL) > 2048 || photo.Scheme != "https" || photo.Hostname() == "" || photo.User != nil {
+		user.PhotoURL = ""
 	}
 	return user, nil
 }

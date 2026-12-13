@@ -1,10 +1,14 @@
 interface TelegramApp {
   initData: string
-  initDataUnsafe?: { start_param?: string }
+  initDataUnsafe?: {
+    start_param?: string
+    user?: { first_name: string; last_name?: string; username?: string; photo_url?: string }
+  }
   ready: () => void
   expand: () => void
   isVersionAtLeast?: (version: string) => boolean
   showScanQrPopup?: (options: { text: string }, callback: (text: string) => boolean) => void
+  openTelegramLink?: (url: string) => void
   openLink?: (url: string) => void
 }
 
@@ -61,10 +65,10 @@ export function authHeaders(demo: boolean) {
   return headers
 }
 
-export function scanQR(onResult: (value: string) => void): boolean {
+export function scanQR(onResult: (value: string) => void, prompt: string): boolean {
   if (!telegram?.initData || !telegram.isVersionAtLeast?.('6.4') || !telegram.showScanQrPopup) return false
   try {
-    telegram.showScanQrPopup({ text: 'Наведите камеру на QR-код организатора' }, (value) => {
+    telegram.showScanQrPopup({ text: prompt }, (value) => {
       onResult(value)
       return true
     })

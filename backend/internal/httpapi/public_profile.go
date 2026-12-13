@@ -4,31 +4,46 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 
-	"itatmisis-bot-extended/backend/internal/notification"
 	"itatmisis-bot-extended/backend/internal/recommendation"
 )
 
 type publicProfile struct {
+	CanApply          bool `json:"canApply,omitempty"`
+	MentorRequestSent bool `json:"mentorRequestSent,omitempty"`
+
+	PhotoURL          string   `json:"photoUrl,omitempty"`
+	TelegramUsername  string   `json:"telegramUsername,omitempty"`
 	DisplayName       string   `json:"displayName"`
-	Bio               string   `json:"bio,omitempty"`
-	Contacts          string   `json:"contacts,omitempty"`
+	StudyGroup        string   `json:"studyGroup,omitempty"`
+	About             string   `json:"about,omitempty"`
+	MentorBio         string   `json:"mentorBio,omitempty"`
 	Interests         []string `json:"interests"`
 	Skills            []string `json:"skills"`
 	AvailableToMentor bool     `json:"availableToMentor"`
-	CanMessage        bool     `json:"canMessage"`
-	Example           bool     `json:"example,omitempty"`
 }
 
 var errProfileUnavailable = errors.New("profile unavailable")
 
-func (s *server) findPublicProfile(ref string, viewer int64) (publicProfile, int64, error) {
-	if s.config.RecommendationExamples && strings.HasPrefix(ref, "example-") {
-		if p, mentor, found := recommendation.ExampleProfile(ref); found {
+func (s *server) findPublicProfile(ref string) (publicProfile, int64, error) {
+	if store := s.config.AdminStore; store != nil {
+		store.mu.RLock()
+		card, found := store.data.Mentors[ref]
+		store.mu.RUnlock()
+		if found {
 			return publicProfile{
-				DisplayName: p.DisplayName, Interests: p.Interests, Skills: p.Skills, AvailableToMentor: mentor, Example: true,
+				DisplayName: card.DisplayName, MentorBio: card.Bio, Skills: card.Skills, Interests: card.Interests,
+				AvailableToMentor: true, PhotoURL: card.PhotoURL,
 			}, 0, nil
+		}
+	} else {
+		for _, mentor := range recommendation.ListedMentors() {
+			if mentor.ProfileRef == ref {
+				return publicProfile{
+					DisplayName: mentor.DisplayName, Skills: mentor.Skills, Interests: mentor.Interests,
+					AvailableToMentor: mentor.AvailableToMentor, PhotoURL: mentor.PhotoURL,
+				}, 0, nil
+			}
 		}
 	}
 	refs, store := s.config.ProfileReferences, s.config.Profiles
@@ -47,15 +62,11 @@ func (s *server) findPublicProfile(ref string, viewer int64) (publicProfile, int
 		return publicProfile{}, 0, errProfileUnavailable
 	}
 	result := publicProfile{
-		DisplayName: p.DisplayName, Interests: append([]string{}, p.Interests...), Skills: append([]string{}, p.Skills...),
-		AvailableToMentor: p.AvailableToMentor,
-		CanMessage:        owner != viewer && p.AllowMessages && !s.config.Demo && s.config.Inbox != nil,
+		DisplayName: p.DisplayName, StudyGroup: p.StudyGroup, About: p.About, Interests: append([]string{}, p.Interests...), Skills: append([]string{}, p.Skills...),
+		AvailableToMentor: p.AvailableToMentor, PhotoURL: p.PhotoURL,
 	}
-	if p.ShareBio {
-		result.Bio = p.Bio
-	}
-	if p.ShareContacts {
-		result.Contacts = p.Contacts
+	if !p.AvailableToMentor && (p.WelcomeConfirmed || p.ShareContacts) {
+		result.TelegramUsername = p.TelegramUsername
 	}
 	return result, owner, nil
 }
@@ -66,34 +77,17 @@ func (s *server) publicProfile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "Откройте мини-приложение заново через Telegram.")
 		return
 	}
-	p, _, err := s.findPublicProfile(r.PathValue("ref"), viewer)
+	ref := r.PathValue("ref")
+	p, owner, err := s.findPublicProfile(ref)
 	if err != nil {
 		profileLookupError(w, err)
 		return
+	}
+	if p.AvailableToMentor && owner != viewer && s.config.MentorRequests != nil {
+		p.CanApply = true
+		p.MentorRequestSent = s.config.MentorRequests.has(viewer, mentorRecipient(ref, owner))
 	}
 	reply(w, http.StatusOK, p)
-}
-
-func (s *server) messageProfile(w http.ResponseWriter, r *http.Request) {
-	sender, err := s.requestUser(r)
-	if err != nil || sender.ID == 0 {
-		fail(w, http.StatusUnauthorized, "Откройте мини-приложение заново через Telegram.")
-		return
-	}
-	text, ok := readMessage(w, r)
-	if !ok {
-		return
-	}
-	p, owner, err := s.findPublicProfile(r.PathValue("ref"), sender.ID)
-	if err != nil {
-		profileLookupError(w, err)
-		return
-	}
-	if !p.CanMessage {
-		fail(w, http.StatusForbidden, "Этот профиль не принимает сообщения.")
-		return
-	}
-	s.deliverMessage(w, r, sender, owner, notification.Message{Text: text}, true)
 }
 
 func profileLookupError(w http.ResponseWriter, err error) {
