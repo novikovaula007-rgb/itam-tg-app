@@ -21,6 +21,7 @@ var githubProfile = regexp.MustCompile(`(?i)^https://github\.com/([a-z0-9](?:[a-
 type Profile struct {
 	MentoringDisabled     bool     `json:"mentoringDisabled,omitempty"`
 	WelcomeConfirmed      bool     `json:"welcomeConfirmed,omitempty"`
+	WelcomeVersion        int      `json:"welcomeVersion,omitempty"`
 	PhotoURL              string   `json:"photoUrl,omitempty"`
 	TelegramUsername      string   `json:"telegramUsername,omitempty"`
 	ShareTelegramUsername bool     `json:"shareTelegramUsername,omitempty"`
