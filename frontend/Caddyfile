@@ -12,6 +12,8 @@
 		root * /srv
 		@index path / /index.html
 		header @index Cache-Control no-cache
+		@mascots path /clubs/stars/*.webp /services/itam-star*.webp
+		header @mascots Cache-Control "public, max-age=86400"
 		file_server
 	}
 }

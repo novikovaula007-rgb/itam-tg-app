@@ -1,3 +1,4 @@
+import { SectionArt } from './SectionArt'
 import { useLocale } from './Locale'
 import { clubs } from './clubs'
 
@@ -33,7 +34,7 @@ export function Home() {
       <nav className="catalog-posters" aria-labelledby="home-title">
         {sections.map((section) => (
           <a className={'catalog-poster poster-' + section.id} key={section.id} href={'#' + section.id}>
-            <img className="poster-art" src={'/home/' + section.id + '.png'} width="64" height="48" alt="" />
+            <SectionArt className="poster-art" kind={section.id} />
             <span className="poster-arrow" aria-hidden="true">↗</span>
             <span className="poster-copy">
               <strong>{t(section.title)}</strong>
