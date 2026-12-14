@@ -1,3 +1,4 @@
+import { SectionArt } from './SectionArt'
 import { useLocale } from './Locale'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { useState } from 'react'
@@ -54,8 +55,7 @@ function Status({ progress }: { progress: Progress }) {
 }
 
 function ActivityArt({ kind }: { kind: Activity['kind'] }) {
-  const file = kind === 'course' ? 'courses.png' : 'events.png'
-  return <img className="activity-art" src={'/home/' + file} width="64" height="48" alt="" />
+  return <SectionArt className="activity-art" kind={kind === 'course' ? 'courses' : 'events'} />
 }
 
 function courseColor(activity: Activity) {

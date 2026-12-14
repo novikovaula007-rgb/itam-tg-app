@@ -838,10 +838,10 @@ a.card:hover {
   background: var(--accent-tone);
 }
 
-.profile-visibility-icon img {
+.profile-visibility-art {
+  color: #e0a7f4;
   width: 90%;
   height: auto;
-  image-rendering: pixelated;
 }
 
 .profile-visibility-description {
@@ -1117,6 +1117,8 @@ input[type="checkbox"].profile-switch:disabled { opacity: .58; }
 .poster-people { --tile-accent: #81bbff; --tile-tone: #263d75; }
 .poster-mentors { --tile-accent: #e0a7f4; --tile-tone: #50305f; }
 
+.poster-art, .activity-art { color: var(--tile-accent); }
+
 .poster-art {
   align-self: center;
   inline-size: min(calc(100% + var(--poster-padding) / 2), 10.875rem);
@@ -1124,7 +1126,6 @@ input[type="checkbox"].profile-switch:disabled { opacity: .58; }
   block-size: auto;
   aspect-ratio: 4 / 3;
   object-fit: contain;
-  image-rendering: pixelated;
   pointer-events: none;
   user-select: none;
 }
@@ -1333,7 +1334,6 @@ a.activity-card:is(:hover, :focus-visible) {
   block-size: auto;
   aspect-ratio: 4 / 3;
   object-fit: contain;
-  image-rendering: pixelated;
   pointer-events: none;
   user-select: none;
 }
@@ -1418,13 +1418,12 @@ a.activity-card:is(:hover, :focus-visible) {
   gap: .85rem;
 }
 
-.activity-course[data-course-color="1"] { --tile-accent: #65ebdf; --tile-tone: #174c53; --art-hue: -83deg; }
-.activity-course[data-course-color="2"] { --tile-accent: #81bbff; --tile-tone: #263d75; --art-hue: -32deg; }
-.activity-course[data-course-color="3"] { --tile-accent: #e0a7f4; --tile-tone: #50305f; --art-hue: 43deg; }
-.activity-course[data-course-color="4"] { --tile-accent: #ffce89; --tile-tone: #634322; --art-hue: 150deg; }
-.activity-course[data-course-color="5"] { --tile-accent: #a9e790; --tile-tone: #3a5229; --art-hue: -153deg; }
-.activity-course[data-course-color="6"] { --tile-accent: #ffa9b7; --tile-tone: #613044; --art-hue: 94deg; }
-.activity-course .activity-art { filter: hue-rotate(var(--art-hue, 0deg)); }
+.activity-course[data-course-color="1"] { --tile-accent: #65ebdf; --tile-tone: #174c53; }
+.activity-course[data-course-color="2"] { --tile-accent: #81bbff; --tile-tone: #263d75; }
+.activity-course[data-course-color="3"] { --tile-accent: #e0a7f4; --tile-tone: #50305f; }
+.activity-course[data-course-color="4"] { --tile-accent: #ffce89; --tile-tone: #634322; }
+.activity-course[data-course-color="5"] { --tile-accent: #a9e790; --tile-tone: #3a5229; }
+.activity-course[data-course-color="6"] { --tile-accent: #ffa9b7; --tile-tone: #613044; }
 
 .recommendation-gallery {
   position: relative;
@@ -1692,6 +1691,58 @@ a.activity-card:is(:hover, :focus-visible) {
   isolation: isolate;
 }
 
+.service-filter {
+  gap: .45rem;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+}
+
+.opportunity-grid {
+  display: grid;
+  gap: .85rem;
+}
+
+.opportunity-card {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--accent-line);
+}
+
+@font-face {
+  font-family: Unbounded;
+  src: url("/fonts/Unbounded-Latin.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@font-face {
+  font-family: Unbounded;
+  src: url("/fonts/Unbounded-Cyrillic.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F;
+}
+
+.opportunity-art {
+  display: grid;
+  min-height: clamp(4.5rem, 19vw, 8rem);
+  place-items: center;
+  padding: 1rem;
+  background: radial-gradient(ellipse at center, #6923a4 5%, #482177 34%, #25213e 68%, #1b1b2e);
+  color: #fff;
+  font: 400 clamp(.78rem, 3vw, 1rem)/1.45 Unbounded, system-ui, sans-serif;
+  letter-spacing: .025em;
+  text-align: center;
+  white-space: pre-line;
+  text-shadow: 0 1px 3px #44216d;
+}
+
+.opportunity-copy { scroll-margin-block-start: 6rem; }
+
+@media (min-width: 640px) {
+  .opportunity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .services-heading {
   position: relative;
 }
@@ -1819,6 +1870,18 @@ a.activity-card:is(:hover, :focus-visible) {
 }
 
 .club-detail { overflow: hidden; }
+
+.club-mascot {
+  display: block;
+  width: clamp(7rem, 42%, 14rem);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin-inline-start: auto;
+  margin-inline-end: .4rem;
+  pointer-events: none;
+  filter: drop-shadow(0 .55rem .85rem #09031065);
+}
 
 .club-cover-large {
   min-height: clamp(9rem, 27vw, 14rem);

@@ -1,3 +1,4 @@
+import { SectionArt } from './SectionArt'
 import { useState } from 'react'
 import { setProfileVisibility } from './api'
 import { useLocale } from './Locale'
@@ -11,7 +12,7 @@ export function ProfileVisibility({ checked, onChange, disabled = false, firstVi
   const { t } = useLocale()
   return <label className="profile-visibility card">
     <span className="profile-visibility-icon" aria-hidden="true">
-      <img src="/home/mentors.png" alt="" width="64" height="48" />
+      <SectionArt className="profile-visibility-art" kind="mentors" />
     </span>
     <span className="min-w-0">
       <strong className="block">{t(firstVisit ? 'Показывать мой профиль' : 'Публичный профиль')}</strong>
@@ -32,12 +33,12 @@ export function ProfileWelcome({ headers, initiallyPublic, onComplete }: {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
-  async function finish(discoverable: boolean) {
+  async function finish() {
     if (pending) return
     setPending(true)
     setError('')
     try {
-      await setProfileVisibility(headers, discoverable, true)
+      await setProfileVisibility(headers, visible, true)
       onComplete()
     } catch (issue) {
       setError((issue as Error).message)
@@ -78,11 +79,8 @@ export function ProfileWelcome({ headers, initiallyPublic, onComplete }: {
     <ProfileVisibility firstVisit checked={visible} disabled={pending} onChange={setVisible} />
     <p className="text-sm text-muted">{t('Видимость можно изменить в профиле в любой момент.')}</p>
     <div className="profile-welcome-actions">
-      <button className="button primary" type="button" disabled={pending} onClick={() => void finish(visible)}>
+      <button className="button primary" type="button" disabled={pending} onClick={() => void finish()}>
         {t(pending ? 'Сохраняем изменения…' : 'Продолжить')}
-      </button>
-      <button className="button secondary" type="button" disabled={pending} onClick={() => void finish(false)}>
-        {t('Оставить профиль закрытым')}
       </button>
     </div>
     {error && <p className="error" role="alert">{t(error)}</p>}
