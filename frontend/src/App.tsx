@@ -230,7 +230,7 @@ export default function App() {
   }
 
   if (welcome && headers) {
-    return <main className="layout"><ProfileWelcome headers={headers} initiallyPublic={welcome.initiallyPublic}
+    return <main className="layout" data-scene="welcome"><ProfileWelcome headers={headers} initiallyPublic={welcome.initiallyPublic}
       onComplete={() => setWelcome(null)} /></main>
   }
 
@@ -258,7 +258,8 @@ export default function App() {
         </div>
       </header>
 
-      <main ref={main} tabIndex={-1} className={'layout main-content space-y-6 sm:space-y-8' + (page === 'home' ? ' main-content-home' : '')}>
+      <main ref={main} tabIndex={-1} data-scene={person ? 'person' : detail?.activity.kind ?? activeTab}
+        className={'layout main-content space-y-6 sm:space-y-8' + (page === 'home' ? ' main-content-home' : '')}>
         {config?.demo && <p className="demo-label">{t("Деморежим")}</p>}
 
         {manualOpen && (
@@ -304,7 +305,7 @@ export default function App() {
           signedIn={signedIn} loadError={loadError} onScan={openScanner} />}
 
         {page === 'mine' && (
-          <section className="space-y-4">
+          <section className="space-y-4 my-registrations">
             <h1 className="section-title">{t("Мои записи")}</h1>
             {items && headers && !headers.has('Authorization') && !headers.has('X-Demo-User') ? (
               <p className="card p-5 text-muted">{t("Откройте мини-приложение через Telegram, чтобы увидеть свои записи.")}</p>

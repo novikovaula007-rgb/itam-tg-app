@@ -13,6 +13,8 @@ import (
 	"itatmisis-bot-extended/backend/internal/profile"
 )
 
+const currentWelcomeVersion = 2
+
 type profileDetails struct {
 	DisplayName       string   `json:"displayName"`
 	FullName          string   `json:"fullName,omitempty"`
@@ -77,6 +79,7 @@ func (s *server) ownProfile(w http.ResponseWriter, r *http.Request) {
 		p, err := store.Update(user.ID, func(existing *profile.Profile) (profile.Profile, error) {
 			draft := payload.Profile
 			draft.WelcomeConfirmed = existing != nil && existing.WelcomeConfirmed
+			draft.WelcomeVersion = 0
 			draft.MentoringDisabled = existing != nil && existing.MentoringDisabled
 			if draft.MentoringDisabled {
 				draft.AvailableToMentor = false
@@ -85,6 +88,7 @@ func (s *server) ownProfile(w http.ResponseWriter, r *http.Request) {
 			draft.ShareBio = false
 			if existing != nil {
 				draft.FullName, draft.About = existing.FullName, existing.About
+				draft.WelcomeVersion = existing.WelcomeVersion
 			}
 			if payload.FullName != nil {
 				draft.FullName = *payload.FullName
@@ -127,7 +131,7 @@ func (s *server) ownProfile(w http.ResponseWriter, r *http.Request) {
 			var p *profile.Profile
 			p, err = store.Get(user.ID)
 			response.Profile = ownProfileDetails(p)
-			response.NeedsOnboarding = p == nil || !p.WelcomeConfirmed
+			response.NeedsOnboarding = p == nil || p.WelcomeVersion < currentWelcomeVersion
 		}
 	case http.MethodDelete:
 		err = store.Delete(user.ID)
@@ -180,7 +184,10 @@ func (s *server) profileVisibility(w http.ResponseWriter, r *http.Request) {
 			p.Skills = []string{}
 		}
 		p.Discoverable = *payload.Discoverable
-		p.WelcomeConfirmed = p.WelcomeConfirmed || payload.ConfirmWelcome
+		if payload.ConfirmWelcome {
+			p.WelcomeConfirmed = true
+			p.WelcomeVersion = currentWelcomeVersion
+		}
 		if !p.Discoverable {
 			p.ShareBio, p.ShareContacts, p.ShareGitHub, p.ShareTelegramUsername = false, false, false, false
 		}

@@ -190,9 +190,9 @@ export function ActivityDetail({ item, headers, code, onScan, onProgress }: Deta
   return (
     <section className="mx-auto max-w-2xl">
       <a className="text-link mb-4 inline-flex" href={activity.kind === 'course' ? '#courses' : '#events'}>← {t(activity.kind === 'course' ? "Курсы" : "События")}</a>
-      <article className="card space-y-5 p-5 sm:p-8">
-        <div data-activity={activity.id} data-course-color={courseColor(activity)}
-          className={'activity-visual activity-hero activity-' + activity.kind +
+      <article className={'card activity-detail space-y-5 p-5 sm:p-8 activity-' + activity.kind}
+        data-activity={activity.id} data-course-color={courseColor(activity)}>
+        <div className={'activity-visual activity-hero' +
             (activity.coverUrl ? ' activity-hero-covered' : '')}>
           {activity.coverUrl && <EventCover url={activity.coverUrl} />}
           <div className="min-w-0 space-y-2.5">

@@ -30,12 +30,14 @@ export function ActivitySection({ kind, items, loadError, signedIn, onScan }: {
     !activity.provisional && (checkInOpen || Date.parse(activity.startsAt) > now))
     .sort((a, b) => Date.parse(a.activity.startsAt) - Date.parse(b.activity.startsAt))[0]
 
-  return <section className="space-y-5">
+  return <section className={'space-y-5' + (mine ? ' my-registrations' : '')}>
     <h1 className="section-title">{t(kind === 'event' ? 'События' : 'Курсы')}</h1>
     {next && <NextRegistration item={next} onScan={onScan} />}
-    <div className="filters w-fit" role="group" aria-label={t("Мои записи")}>
-      <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>{t("Все")}</button>
-      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>{t("Мои записи")}</button>
+    <div className="search-tabs">
+      <div className="filters w-fit" role="group" aria-label={t("Мои записи")}>
+        <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>{t("Все")}</button>
+        <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>{t("Мои записи")}</button>
+      </div>
     </div>
     <input className="field w-full" type="search" aria-label={t("Поиск по названию или теме")}
       placeholder={t("Поиск по названию или теме")} maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} />

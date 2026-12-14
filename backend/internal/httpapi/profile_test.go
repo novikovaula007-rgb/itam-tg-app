@@ -126,6 +126,12 @@ func TestProfileOnboardingVisibilityAndStudyGroup(t *testing.T) {
 	if body := call("PATCH", "/profile", user, "", http.StatusOK); !strings.Contains(body, `"needsOnboarding":true`) {
 		t.Fatalf("new user did not get onboarding: %s", body)
 	}
+	if err := profiles.Save(42, profile.Profile{DisplayName: "Сохранённое имя", Discoverable: true, WelcomeConfirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if body := call("PATCH", "/profile", user, "", http.StatusOK); !strings.Contains(body, `"needsOnboarding":true`) || !strings.Contains(body, `"discoverable":true`) {
+		t.Fatalf("previously confirmed profile should see the new welcome with its visibility preserved: %s", body)
+	}
 	call("PUT", "/profile", user, `{"displayName":"Сохранённое имя","studyGroup":"БИВТ-24-1"}`, http.StatusOK)
 	if body := call("PATCH", "/profile", user, "", http.StatusOK); !strings.Contains(body, `"needsOnboarding":true`) || !strings.Contains(body, "Сохранённое имя") {
 		t.Fatalf("an existing profile should get the welcome without losing its data: %s", body)

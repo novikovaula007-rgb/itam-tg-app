@@ -16,10 +16,12 @@ export function Mentors({ view, headers }: { view: View; headers: Headers }) {
   const { t } = useLocale()
   return <section className="space-y-5">
     <h1 className="section-title">{t("Менторы")}</h1>
-    <nav className="filters w-fit" aria-label={t("Разделы менторства")}>
-      {views.map((option) => <a key={option.id} href={option.href}
-        aria-current={option.id === view ? 'page' : undefined}>{t(option.label)}</a>)}
-    </nav>
+    <div className={view === 'directory' ? 'search-tabs' : undefined}>
+      <nav className="filters w-fit" aria-label={t("Разделы менторства")}>
+        {views.map((option) => <a key={option.id} href={option.href}
+          aria-current={option.id === view ? 'page' : undefined}>{t(option.label)}</a>)}
+      </nav>
+    </div>
     {view === 'directory' ? <PeopleDirectory kind="mentors" headers={headers} /> :
       <MentorRequestList view={view} headers={headers} />}
   </section>
